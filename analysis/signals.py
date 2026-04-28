@@ -1,0 +1,163 @@
+from indicators import add_all_indicators
+from analysis.supply_demand import find_zones, get_nearest_zone
+from analysis.volume import is_volume_confirmed, buy_sell_pressure
+from analysis.patterns import get_all_patterns, detect_trend
+import config
+
+
+def generate_signal(symbol, df_daily, df_intraday, quote):
+    """
+    3-layer signal engine:
+      Layer 1: Supply & Demand
+      Layer 2: Chart Patterns + Indicators
+      Layer 3: Volume confirmation
+
+    Returns dict with:
+      signal   : 'BUY', 'SELL', 'SHORT', 'NONE'
+      entry    : float
+      target   : float
+      stop_loss: float
+      reason   : str
+      confidence: int (0-100)
+    """
+    result = {
+        "symbol": symbol,
+        "signal": "NONE",
+        "entry": None,
+        "target": None,
+        "stop_loss": None,
+        "reason": "",
+        "confidence": 0
+    }
+
+    if df_daily.empty or df_intraday.empty:
+        result["reason"] = "No data"
+        return result
+
+    current_price = df_intraday["close"].iloc[-1]
+
+    # Add indicators
+    df_daily    = add_all_indicators(df_daily)
+    df_intraday = add_all_indicators(df_intraday)
+
+    # Layer 1: Supply & Demand
+    demand_zones, supply_zones = find_zones(df_daily)
+    nearest_demand, nearest_supply = get_nearest_zone(current_price, demand_zones, supply_zones)
+
+    # Layer 2: Patterns & Indicators
+    patterns   = get_all_patterns(df_daily, df_intraday)
+    rsi_val    = df_intraday["rsi"].iloc[-1]
+    macd_hist  = df_intraday["macd_hist"].iloc[-1]
+    ema9       = df_intraday["ema9"].iloc[-1]
+    ema21      = df_intraday["ema21"].iloc[-1]
+    vwap_val   = df_intraday["vwap"].iloc[-1]
+    atr_val    = df_intraday["atr"].iloc[-1]
+
+    # Layer 3: Volume
+    vol_confirmed = is_volume_confirmed(df_intraday)
+    bs_ratio      = buy_sell_pressure(quote)
+
+    score = 0
+    reasons = []
+
+    # --- BUY signal scoring ---
+    if patterns["intraday_trend"] == "bullish":
+        score += 20
+        reasons.append("intraday uptrend")
+
+    if nearest_demand and abs(current_price - nearest_demand["high"]) / current_price < 0.01:
+        score += 25
+        reasons.append(f"near demand zone ₹{nearest_demand['low']}-{nearest_demand['high']}")
+
+    if ema9 > ema21:
+        score += 10
+        reasons.append("EMA9 > EMA21")
+
+    if current_price > vwap_val:
+        score += 10
+        reasons.append("above VWAP")
+
+    if 40 < rsi_val < 65:
+        score += 10
+        reasons.append(f"RSI {round(rsi_val, 1)} healthy")
+
+    if macd_hist > 0:
+        score += 10
+        reasons.append("MACD positive")
+
+    if vol_confirmed:
+        score += 10
+        reasons.append("volume confirmed")
+
+    if bs_ratio > 1.5:
+        score += 5
+        reasons.append(f"buy pressure {bs_ratio}x")
+
+    if patterns.get("flag") == "bull_flag":
+        score += 10
+        reasons.append("bull flag pattern")
+
+    # --- SHORT signal scoring (opposite) ---
+    short_score = 0
+    short_reasons = []
+
+    if patterns["intraday_trend"] == "bearish":
+        short_score += 20
+        short_reasons.append("intraday downtrend")
+
+    if nearest_supply and abs(nearest_supply["low"] - current_price) / current_price < 0.01:
+        short_score += 25
+        short_reasons.append(f"near supply zone ₹{nearest_supply['low']}-{nearest_supply['high']}")
+
+    if ema9 < ema21:
+        short_score += 10
+        short_reasons.append("EMA9 < EMA21")
+
+    if current_price < vwap_val:
+        short_score += 10
+        short_reasons.append("below VWAP")
+
+    if rsi_val > 70:
+        short_score += 15
+        short_reasons.append(f"RSI overbought {round(rsi_val, 1)}")
+
+    if macd_hist < 0:
+        short_score += 10
+        short_reasons.append("MACD negative")
+
+    if bs_ratio < 0.7:
+        short_score += 5
+        short_reasons.append(f"sell pressure {round(1/bs_ratio, 1)}x")
+
+    if patterns.get("flag") == "bear_flag":
+        short_score += 10
+        short_reasons.append("bear flag pattern")
+
+    # Minimum score to trigger = 60/100
+    THRESHOLD = 60
+
+    if score >= THRESHOLD and score > short_score:
+        stop_loss = round(current_price - (atr_val * 1.5), 2)
+        target    = round(current_price + (atr_val * 1.5 * config.RISK_REWARD_RATIO), 2)
+        result.update({
+            "signal": "BUY",
+            "entry": current_price,
+            "target": target,
+            "stop_loss": stop_loss,
+            "reason": " | ".join(reasons),
+            "confidence": score
+        })
+
+    elif short_score >= THRESHOLD and short_score > score:
+        stop_loss = round(current_price + (atr_val * 1.5), 2)
+        target    = round(current_price - (atr_val * 1.5 * config.RISK_REWARD_RATIO), 2)
+        result.update({
+            "signal": "SHORT",
+            "entry": current_price,
+            "target": target,
+            "stop_loss": stop_loss,
+            "reason": " | ".join(short_reasons),
+            "confidence": short_score
+        })
+
+    return result

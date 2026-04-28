@@ -1,0 +1,6 @@
+data/
+logs/
+__pycache__/
+*.pyc
+.env
+config_local.py
