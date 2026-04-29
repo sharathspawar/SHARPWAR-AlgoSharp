@@ -151,8 +151,8 @@ def scan_and_trade(kite, state):
                 logger.log_info(f"Trade blocked {symbol}: {errors}")
                 continue
 
-            # Calculate position size
-            qty = position_size(state["capital"], signal["entry"], signal["stop_loss"])
+            # Calculate position size (beta-adjusted for high-volatility stocks)
+            qty = position_size(state["capital"], signal["entry"], signal["stop_loss"], symbol)
             if qty <= 0:
                 logger.log_info(f"Position size 0 for {symbol}, skipping")
                 continue

@@ -173,6 +173,23 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
         short_score += 15
         short_reasons.append(f"relative weakness {round(pct_change_today*100, 1)}%")
 
+    # Power 100 universe: use reference ATR/beta to add conviction and adjust targets
+    ref_atr_pct = None
+    tier        = None
+    if symbol in config.STOCK_UNIVERSE:
+        ref_atr_pct = config.STOCK_UNIVERSE[symbol][0]
+        tier        = config.STOCK_UNIVERSE[symbol][2]
+
+    # T1 large-cap bonus — liquid exits, safer for ₹10K capital
+    if tier == "T1":
+        score += 5
+        reasons.append("T1 large-cap — liquid exit")
+
+    # High-ATR + volume = real directional move, not noise
+    if ref_atr_pct and ref_atr_pct >= 3.0 and vol_confirmed:
+        score += 10
+        reasons.append(f"high-ATR {ref_atr_pct}% with volume — real move")
+
     # Minimum score to trigger = 60/100
     THRESHOLD = 60
 
