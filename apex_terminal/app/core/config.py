@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     KITE_API_KEY: Optional[str] = os.getenv("KITE_API_KEY")
     KITE_API_SECRET: Optional[str] = os.getenv("KITE_API_SECRET")
 
+    # Shoonya / Finvasia
+    SHOONYA_USER_ID: Optional[str] = os.getenv("SHOONYA_USER_ID")
+    SHOONYA_PASSWORD: Optional[str] = os.getenv("SHOONYA_PASSWORD")
+    SHOONYA_API_KEY: Optional[str] = os.getenv("SHOONYA_API_KEY")
+    SHOONYA_VENDOR_CODE: Optional[str] = os.getenv("SHOONYA_VENDOR_CODE")
+    SHOONYA_IMEI: Optional[str] = os.getenv("SHOONYA_IMEI", "abc12345")
+
     class Config:
         case_sensitive = True
 

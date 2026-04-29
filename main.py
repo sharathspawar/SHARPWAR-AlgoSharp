@@ -237,25 +237,31 @@ async def run():
     print("  🚀 AlgoSharp — Starting up")
     print("="*50)
 
-    # Note: login() might be blocking, but it's done once at startup
-    kite  = login()
     import server
-    server.set_kite(kite)
     state = portfolio.load()
-    portfolio.print_status(state)
-
-    logger.log_info("AlgoSharp started")
-
+    
     # Configure and start the web server
-    # host 0.0.0.0 is used to allow external access if needed, port 8000 as requested
     config_uvicorn = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="info")
-    server = uvicorn.Server(config_uvicorn)
+    srv = uvicorn.Server(config_uvicorn)
 
-    # Run both the server and the trading loop concurrently
-    await asyncio.gather(
-        server.serve(),
-        trading_loop(kite, state)
-    )
+    # Start the server in the background
+    server_task = asyncio.create_task(srv.serve())
+    
+    try:
+        # Note: login() might be blocking
+        kite = login()
+        server.set_kite(kite)
+        portfolio.print_status(state)
+        logger.log_info("AlgoSharp logged in")
+        
+        # Run the trading loop
+        await trading_loop(kite, state)
+    except Exception as e:
+        logger.log_error(f"Startup error: {e}")
+        # Keep server running even if login fails
+        await server_task
+    
+    await server_task
 
 
 if __name__ == "__main__":
