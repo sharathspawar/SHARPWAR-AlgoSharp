@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@theme {
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-sans: 'Inter', sans-serif;
+
+  --color-primary-bg: #0A0B0D;
+  --color-surface-bg: #12141A;
+  --color-elevated-bg: #1A1D26;
+  --color-border-dark: #1E2130;
+  
+  --color-text-primary: #E8E8F0;
+  --color-text-secondary: #8B8FA8;
+  --color-text-muted: #4A4E65;
+  
+  --color-accent-amber: #F0A500;
+  --color-gain-green: #00C853;
+  --color-loss-red: #FF3D3D;
+  --color-info-blue: #3B82F6;
+  --color-warning-orange: #F97316;
+  --color-neutral-gray: #6B7280;
+}
+
+:root {
+  background-color: var(--color-primary-bg);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden; /* Full app layout, no scrolling on body */
+}
+
+/* Base text classes */
+h1, h2, h3, h4, h5, h6 {
+  font-family: var(--font-sans);
+}
+
+.font-number {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Scrollbar for dense UI */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-surface-bg); 
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-dark); 
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted); 
+}

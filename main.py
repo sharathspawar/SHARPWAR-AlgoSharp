@@ -4,6 +4,9 @@ Author: Sharath Shivaji Pawar
 Broker: Zerodha (Kite Connect)
 """
 
+import asyncio
+import uvicorn
+from server import app
 import time
 from datetime import datetime
 import config
@@ -189,17 +192,9 @@ def scan_and_trade(kite, state):
     return state
 
 
-def run():
-    print("="*50)
-    print("  🚀 AlgoSharp — Starting up")
-    print("="*50)
-
-    kite  = login()
-    state = portfolio.load()
-    portfolio.print_status(state)
-
-    logger.log_info("AlgoSharp started")
-
+async def trading_loop(kite, state):
+    """The core trading loop, now running as an async task."""
+    logger.log_info("AlgoSharp Trading Loop started")
     try:
         while True:
             now = datetime.now().strftime("%H:%M:%S")
@@ -225,14 +220,46 @@ def run():
             else:
                 print(f"  💤 {now} — Market not open yet. Waiting...")
 
-            time.sleep(config.SCAN_INTERVAL)
+            await asyncio.sleep(config.SCAN_INTERVAL)
 
-    except KeyboardInterrupt:
-        print("\n\n🛑 Bot stopped manually")
-        print("Squaring off all open positions...")
-        square_off_all(kite)
+    except asyncio.CancelledError:
+        logger.log_info("Trading loop cancelled")
+    except Exception as e:
+        logger.log_error(f"Trading loop error: {e}")
+    finally:
+        print("\n\n🛑 Bot stopping...")
+        # square_off_all(kite)  # Optional: depends on if we want to square off on every stop
         portfolio.print_status(state)
 
 
+async def run():
+    print("="*50)
+    print("  🚀 AlgoSharp — Starting up")
+    print("="*50)
+
+    # Note: login() might be blocking, but it's done once at startup
+    kite  = login()
+    import server
+    server.set_kite(kite)
+    state = portfolio.load()
+    portfolio.print_status(state)
+
+    logger.log_info("AlgoSharp started")
+
+    # Configure and start the web server
+    # host 0.0.0.0 is used to allow external access if needed, port 8000 as requested
+    config_uvicorn = uvicorn.Config(app, host="0.0.0.0", port=8000, log_level="info")
+    server = uvicorn.Server(config_uvicorn)
+
+    # Run both the server and the trading loop concurrently
+    await asyncio.gather(
+        server.serve(),
+        trading_loop(kite, state)
+    )
+
+
 if __name__ == "__main__":
-    run()
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        pass
