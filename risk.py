@@ -1,25 +1,20 @@
 import config
 
 
-def position_size(capital, entry, stop_loss, symbol=None):
+def position_size(capital, entry, stop_loss, live_beta=1.0):
     """
-    Calculate position size with beta adjustment.
-    High-beta stocks (T3, beta>1.8) get smaller qty — they move faster
-    and a gap can blow past the SL, so we size more conservatively.
+    Calculate position size with live beta adjustment.
+    live_beta is computed fresh each day from 60-day returns vs NIFTY50.
+    High-beta stocks get smaller qty — gap risk is proportionally higher.
     """
     risk_per_share = abs(entry - stop_loss)
     if risk_per_share == 0:
         return 0
 
-    # Beta adjustment from Power 100 universe data
-    beta = 1.0
-    if symbol and symbol in config.STOCK_UNIVERSE:
-        beta = config.STOCK_UNIVERSE[symbol][1]
-
     # Reduce allowed risk for high-beta stocks to protect against gap risk
-    if beta >= 2.0:
+    if live_beta >= 2.0:
         effective_risk = config.MAX_RISK_PER_TRADE * 0.7   # 30% smaller
-    elif beta >= 1.7:
+    elif live_beta >= 1.7:
         effective_risk = config.MAX_RISK_PER_TRADE * 0.85  # 15% smaller
     else:
         effective_risk = config.MAX_RISK_PER_TRADE

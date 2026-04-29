@@ -1,11 +1,11 @@
-from indicators import add_all_indicators
+from indicators import add_all_indicators, compute_beta
 from analysis.supply_demand import find_zones, get_nearest_zone
 from analysis.volume import is_volume_confirmed, buy_sell_pressure
 from analysis.patterns import get_all_patterns, detect_trend
 import config
 
 
-def generate_signal(symbol, df_daily, df_intraday, quote):
+def generate_signal(symbol, df_daily, df_intraday, quote, df_nifty=None):
     """
     3-layer signal engine:
       Layer 1: Supply & Demand
@@ -27,7 +27,8 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
         "target": None,
         "stop_loss": None,
         "reason": "",
-        "confidence": 0
+        "confidence": 0,
+        "live_beta": 1.0
     }
 
     if df_daily.empty or df_intraday.empty:
@@ -65,6 +66,16 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
     # Layer 3: Volume
     vol_confirmed = is_volume_confirmed(df_intraday)
     bs_ratio      = buy_sell_pressure(quote)
+
+    # Live ATR% — what percentage of price does this stock move per day right now
+    live_atr_pct = (atr_val / current_price * 100) if current_price > 0 else 0
+
+    # Live Beta — computed from 60 days of daily returns vs NIFTY50
+    live_beta = compute_beta(df_daily, df_nifty) if df_nifty is not None and not df_nifty.empty else 1.0
+
+    # Static tier and catalyst from metadata (qualitative — doesn't change often)
+    tier     = config.STOCK_UNIVERSE.get(symbol, ("T2", ""))[0]
+    catalyst = config.STOCK_UNIVERSE.get(symbol, ("T2", ""))[1]
 
     score = 0
     reasons = []
@@ -173,22 +184,20 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
         short_score += 15
         short_reasons.append(f"relative weakness {round(pct_change_today*100, 1)}%")
 
-    # Power 100 universe: use reference ATR/beta to add conviction and adjust targets
-    ref_atr_pct = None
-    tier        = None
-    if symbol in config.STOCK_UNIVERSE:
-        ref_atr_pct = config.STOCK_UNIVERSE[symbol][0]
-        tier        = config.STOCK_UNIVERSE[symbol][2]
-
     # T1 large-cap bonus — liquid exits, safer for ₹10K capital
     if tier == "T1":
         score += 5
         reasons.append("T1 large-cap — liquid exit")
 
-    # High-ATR + volume = real directional move, not noise
-    if ref_atr_pct and ref_atr_pct >= 3.0 and vol_confirmed:
+    # Live ATR% high + volume = real directional move today, not noise
+    if live_atr_pct >= 3.0 and vol_confirmed:
         score += 10
-        reasons.append(f"high-ATR {ref_atr_pct}% with volume — real move")
+        reasons.append(f"live ATR {round(live_atr_pct,1)}% with volume — real move")
+
+    # Live beta > 1.8: high-momentum stock — amplifies the signal both ways
+    if live_beta >= 1.8 and patterns["intraday_trend"] == "bullish":
+        score += 8
+        reasons.append(f"live beta {live_beta} — strong momentum amplifier")
 
     # Minimum score to trigger = 60/100
     THRESHOLD = 60
@@ -205,7 +214,8 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
             "target": target,
             "stop_loss": stop_loss,
             "reason": " | ".join(reasons),
-            "confidence": score
+            "confidence": score,
+            "live_beta": live_beta
         })
 
     elif short_score >= THRESHOLD and short_score > score:
@@ -217,7 +227,8 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
             "target": target,
             "stop_loss": stop_loss,
             "reason": " | ".join(short_reasons),
-            "confidence": short_score
+            "confidence": short_score,
+            "live_beta": live_beta
         })
 
     return result

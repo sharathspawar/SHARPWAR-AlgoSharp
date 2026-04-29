@@ -40,6 +40,16 @@ def get_historical_yfinance(symbol, interval="1d", period="3mo"):
     return df[["open", "high", "low", "close", "volume"]]
 
 
+def get_nifty_historical(period="3mo"):
+    """Fetch NIFTY50 daily data from yfinance — used for live beta computation."""
+    df = yf.Ticker("^NSEI").history(period=period, interval="1d")
+    df.rename(columns={
+        "Open": "open", "High": "high", "Low": "low",
+        "Close": "close", "Volume": "volume"
+    }, inplace=True)
+    return df[["open", "high", "low", "close", "volume"]]
+
+
 def get_ltp(kite, symbols):
     """Get latest traded price for list of symbols."""
     instruments = [f"{config.EXCHANGE}:{s}" for s in symbols]

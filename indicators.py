@@ -46,6 +46,25 @@ def bollinger_bands(df, period=20, std=2, col="close"):
     return upper, sma, lower
 
 
+def compute_beta(df_stock, df_nifty, period=60):
+    """
+    Compute live beta of stock vs NIFTY50 over last N trading days.
+    Beta > 1 = moves more than market. Beta < 1 = defensive.
+    Returns 1.0 if insufficient data.
+    """
+    stock_ret = df_stock["close"].pct_change().dropna()
+    nifty_ret = df_nifty["close"].pct_change().dropna()
+    combined  = pd.concat([stock_ret, nifty_ret], axis=1, join="inner")
+    combined.columns = ["stock", "nifty"]
+    combined  = combined.tail(period)
+    if len(combined) < 10:
+        return 1.0
+    var = combined["nifty"].var()
+    if var == 0:
+        return 1.0
+    return round(combined["stock"].cov(combined["nifty"]) / var, 2)
+
+
 def add_all_indicators(df):
     """Add all indicators to a dataframe."""
     df = df.copy()

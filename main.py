@@ -10,7 +10,7 @@ import config
 import portfolio
 import logger
 from auth import login
-from data import get_quotes, get_intraday, get_historical_yfinance
+from data import get_quotes, get_intraday, get_historical_yfinance, get_nifty_historical
 from analysis.signals import generate_signal
 from risk import position_size, validate_trade
 from executor import place_order, square_off_all
@@ -123,6 +123,13 @@ def scan_and_trade(kite, state):
 
     logger.log_info(f"Scanning {len(config.WATCHLIST)} stocks...")
 
+    # Fetch NIFTY50 once per scan cycle — used for live beta computation in all signals
+    try:
+        df_nifty = get_nifty_historical()
+    except Exception as e:
+        logger.log_error(f"NIFTY fetch failed: {e} — using beta=1.0 fallback")
+        df_nifty = None
+
     for symbol in config.WATCHLIST:
         # Skip if already in position
         if symbol in state["open_positions"]:
@@ -138,8 +145,8 @@ def scan_and_trade(kite, state):
             if df_intraday.empty or len(df_intraday) < 10:
                 continue
 
-            # Generate signal
-            signal = generate_signal(symbol, df_daily, df_intraday, quote)
+            # Generate signal (passes NIFTY data for live beta computation)
+            signal = generate_signal(symbol, df_daily, df_intraday, quote, df_nifty=df_nifty)
             logger.log_signal(symbol, signal)
 
             if signal["signal"] == "NONE":
@@ -151,8 +158,9 @@ def scan_and_trade(kite, state):
                 logger.log_info(f"Trade blocked {symbol}: {errors}")
                 continue
 
-            # Calculate position size (beta-adjusted for high-volatility stocks)
-            qty = position_size(state["capital"], signal["entry"], signal["stop_loss"], symbol)
+            # Calculate position size using live beta from signal (high-beta = smaller qty)
+            qty = position_size(state["capital"], signal["entry"], signal["stop_loss"],
+                                live_beta=signal.get("live_beta", 1.0))
             if qty <= 0:
                 logger.log_info(f"Position size 0 for {symbol}, skipping")
                 continue
