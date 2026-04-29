@@ -111,6 +111,22 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
         score += 15
         reasons.append(f"relative strength +{round(pct_change_today*100, 1)}%")
 
+    # Dual-list signal (NSE live data lesson): stock is BOTH a volume leader AND a gainer today
+    if pct_change_today > 0.015 and vol_confirmed:
+        score += 20
+        reasons.append("dual-list: vol leader + gainer — highest conviction")
+
+    # USDINR boost for IT stocks
+    sector = config.SECTOR_MAP.get(symbol, "")
+    if sector == "IT" and config.USDINR >= config.USDINR_IT_THRESHOLD:
+        score += 10
+        reasons.append(f"IT tailwind: USDINR={config.USDINR}")
+
+    # VIX-based target multiplier — high VIX means bigger moves are realistic
+    if config.VIX_LEVEL >= config.VIX_HIGH_THRESHOLD:
+        score += 5
+        reasons.append(f"VIX={config.VIX_LEVEL} elevated — wider moves expected")
+
     # Lesson: gap-up trap — if stock gapped up and momentum not confirmed, penalise BUY
     if is_gap_up and not vol_confirmed:
         score -= 30
@@ -160,9 +176,12 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
     # Minimum score to trigger = 60/100
     THRESHOLD = 60
 
+    # VIX multiplier: stretch targets on high-volatility days, tighten SL
+    vix_mult = 1.2 if config.VIX_LEVEL >= config.VIX_HIGH_THRESHOLD else 1.0
+
     if score >= THRESHOLD and score > short_score:
         stop_loss = round(current_price - (atr_val * 1.5), 2)
-        target    = round(current_price + (atr_val * 1.5 * config.RISK_REWARD_RATIO), 2)
+        target    = round(current_price + (atr_val * 1.5 * config.RISK_REWARD_RATIO * vix_mult), 2)
         result.update({
             "signal": "BUY",
             "entry": current_price,
@@ -174,7 +193,7 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
 
     elif short_score >= THRESHOLD and short_score > score:
         stop_loss = round(current_price + (atr_val * 1.5), 2)
-        target    = round(current_price - (atr_val * 1.5 * config.RISK_REWARD_RATIO), 2)
+        target    = round(current_price - (atr_val * 1.5 * config.RISK_REWARD_RATIO * vix_mult), 2)
         result.update({
             "signal": "SHORT",
             "entry": current_price,
