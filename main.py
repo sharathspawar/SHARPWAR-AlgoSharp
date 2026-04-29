@@ -15,6 +15,24 @@ from analysis.signals import generate_signal
 from risk import position_size, validate_trade
 from executor import place_order, square_off_all
 
+MAX_RECONNECT_ATTEMPTS = 5
+
+
+def _safe_kite_call(fn, kite_factory, *args, **kwargs):
+    """Lesson: MCP/API drops mid-session — retry with re-login before giving up."""
+    for attempt in range(MAX_RECONNECT_ATTEMPTS):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:
+            if attempt == MAX_RECONNECT_ATTEMPTS - 1:
+                raise
+            logger.log_error(f"Kite call failed (attempt {attempt+1}): {e} — reconnecting...")
+            time.sleep(3 * (attempt + 1))
+            try:
+                kite_factory()
+            except Exception:
+                pass
+
 
 def is_market_open():
     now = datetime.now().strftime("%H:%M")
@@ -27,7 +45,7 @@ def is_square_off_time():
 
 
 def monitor_positions(kite, state):
-    """Check open positions — exit if target or SL hit."""
+    """Check open positions — exit if target, SL, sell wall growing, or stagnant."""
     if not state["open_positions"]:
         return state
 
@@ -40,23 +58,47 @@ def monitor_positions(kite, state):
         if key not in quotes:
             continue
 
-        current_price = quotes[key]["last_price"]
-        direction = pos["direction"]
-        target = pos["target"]
-        stop_loss = pos["stop_loss"]
+        q             = quotes[key]
+        current_price = q["last_price"]
+        direction     = pos["direction"]
+        target        = pos["target"]
+        stop_loss     = pos["stop_loss"]
+        sell_qty      = q.get("sell_quantity", 0)
+        buy_qty       = q.get("buy_quantity", 1)
 
         exit_reason = None
 
+        # Target / SL check
         if direction == "BUY":
             if current_price >= target:
                 exit_reason = "TARGET HIT"
             elif current_price <= stop_loss:
                 exit_reason = "STOP LOSS HIT"
-        else:  # SHORT
+        else:
             if current_price <= target:
                 exit_reason = "TARGET HIT"
             elif current_price >= stop_loss:
                 exit_reason = "STOP LOSS HIT"
+
+        # Lesson: growing sell wall = exit — track consecutive sell wall increases
+        if not exit_reason:
+            history = pos.setdefault("sell_wall_checks", [])
+            history.append(sell_qty)
+            if len(history) > config.SELL_WALL_GROW_LIMIT:
+                history.pop(0)
+            if (len(history) == config.SELL_WALL_GROW_LIMIT
+                    and all(history[i] < history[i+1] for i in range(len(history)-1))
+                    and sell_qty > buy_qty * 2):
+                exit_reason = "SELL WALL GROWING"
+
+        # Lesson: stagnant trade = exit — if no progress toward target after N checks
+        if not exit_reason:
+            pos["check_count"] = pos.get("check_count", 0) + 1
+            if pos["check_count"] >= config.STAGNANT_CHECKS_LIMIT:
+                distance_total  = abs(target - pos["entry"])
+                distance_moved  = abs(current_price - pos["entry"]) if direction == "BUY" else abs(pos["entry"] - current_price)
+                if distance_total > 0 and (distance_moved / distance_total) < 0.3:
+                    exit_reason = "STAGNANT — no progress"
 
         if exit_reason:
             exit_type = "SELL" if direction == "BUY" else "BUY"
@@ -64,7 +106,8 @@ def monitor_positions(kite, state):
             if order_id:
                 state, pnl = portfolio.close_position(state, symbol, current_price)
                 logger.log_trade(symbol, direction, pos["entry"], current_price, pos["qty"], pnl)
-                print(f"\n{'🎯' if 'TARGET' in exit_reason else '🛑'} {exit_reason}: {symbol} | P&L: ₹{pnl}")
+                icon = "🎯" if "TARGET" in exit_reason else ("📊" if "WALL" in exit_reason else ("⏸" if "STAGNANT" in exit_reason else "🛑"))
+                print(f"\n{icon} {exit_reason}: {symbol} | P&L: ₹{pnl}")
                 portfolio.print_status(state)
 
     return state
@@ -72,6 +115,12 @@ def monitor_positions(kite, state):
 
 def scan_and_trade(kite, state):
     """Scan all watchlist stocks and place trades on signals."""
+    # Lesson: no new entries after 1:30 PM — not enough time to recover a bad trade
+    now_hm = datetime.now().strftime("%H:%M")
+    if now_hm >= config.ENTRY_CUTOFF_TIME:
+        logger.log_info(f"Entry cutoff {config.ENTRY_CUTOFF_TIME} reached — skipping new trades")
+        return state
+
     logger.log_info(f"Scanning {len(config.WATCHLIST)} stocks...")
 
     for symbol in config.WATCHLIST:

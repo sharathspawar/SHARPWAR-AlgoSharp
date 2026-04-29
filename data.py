@@ -1,7 +1,19 @@
+import time
 import yfinance as yf
 import pandas as pd
 from datetime import datetime, timedelta
 import config
+
+
+def _retry(fn, retries=3, backoff=2):
+    """Lesson: Kite API drops mid-session — retry before propagating the error."""
+    for attempt in range(retries):
+        try:
+            return fn()
+        except Exception as e:
+            if attempt == retries - 1:
+                raise
+            time.sleep(backoff * (attempt + 1))
 
 def get_historical_kite(kite, symbol, interval="day", days=90):
     """Fetch historical OHLCV from Kite Connect."""
@@ -31,7 +43,7 @@ def get_historical_yfinance(symbol, interval="1d", period="3mo"):
 def get_ltp(kite, symbols):
     """Get latest traded price for list of symbols."""
     instruments = [f"{config.EXCHANGE}:{s}" for s in symbols]
-    ltp_data = kite.ltp(instruments)
+    ltp_data = _retry(lambda: kite.ltp(instruments))
     return {
         s: ltp_data[f"{config.EXCHANGE}:{s}"]["last_price"]
         for s in symbols
@@ -41,20 +53,20 @@ def get_ltp(kite, symbols):
 def get_quotes(kite, symbols):
     """Get full quote including OHLC, volume, buy/sell qty."""
     instruments = [f"{config.EXCHANGE}:{s}" for s in symbols]
-    return kite.quote(instruments)
+    return _retry(lambda: kite.quote(instruments))
 
 
 def get_intraday(kite, symbol, interval="5minute"):
     """Get today's intraday candles."""
     today = datetime.now().date()
     instruments = f"{config.EXCHANGE}:{symbol}"
-    token = kite.ltp(instruments)[instruments]["instrument_token"]
-    data = kite.historical_data(
+    token = _retry(lambda: kite.ltp(instruments)[instruments]["instrument_token"])
+    data = _retry(lambda: kite.historical_data(
         token,
         datetime.combine(today, datetime.min.time()),
         datetime.now(),
         interval
-    )
+    ))
     df = pd.DataFrame(data)
     if not df.empty:
         df.set_index("date", inplace=True)

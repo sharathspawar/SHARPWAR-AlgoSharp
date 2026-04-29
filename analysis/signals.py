@@ -36,6 +36,15 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
 
     current_price = df_intraday["close"].iloc[-1]
 
+    # Lesson: gap-up stocks dump in the first 30 min — detect and penalise
+    prev_close  = quote.get("ohlc", {}).get("close", current_price)
+    today_open  = quote.get("ohlc", {}).get("open", current_price)
+    gap_up_pct  = (today_open - prev_close) / prev_close if prev_close else 0
+    is_gap_up   = gap_up_pct > config.GAP_UP_THRESHOLD
+
+    # Lesson: relative strength — stock up >1% when market is mixed = institutional buying
+    pct_change_today = (current_price - prev_close) / prev_close if prev_close else 0
+
     # Add indicators
     df_daily    = add_all_indicators(df_daily)
     df_intraday = add_all_indicators(df_intraday)
@@ -97,6 +106,16 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
         score += 10
         reasons.append("bull flag pattern")
 
+    # Lesson: relative strength — outperforming peers = smart money accumulating
+    if pct_change_today > 0.01:
+        score += 15
+        reasons.append(f"relative strength +{round(pct_change_today*100, 1)}%")
+
+    # Lesson: gap-up trap — if stock gapped up and momentum not confirmed, penalise BUY
+    if is_gap_up and not vol_confirmed:
+        score -= 30
+        reasons.append(f"gap-up {round(gap_up_pct*100, 1)}% without volume — risky")
+
     # --- SHORT signal scoring (opposite) ---
     short_score = 0
     short_reasons = []
@@ -132,6 +151,11 @@ def generate_signal(symbol, df_daily, df_intraday, quote):
     if patterns.get("flag") == "bear_flag":
         short_score += 10
         short_reasons.append("bear flag pattern")
+
+    # Relative strength for SHORT — stock underperforming = weak hands selling
+    if pct_change_today < -0.005:
+        short_score += 15
+        short_reasons.append(f"relative weakness {round(pct_change_today*100, 1)}%")
 
     # Minimum score to trigger = 60/100
     THRESHOLD = 60
