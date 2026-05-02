@@ -37,7 +37,7 @@ const RightPanel = () => {
       </div>
 
       {/* Manual Order Entry (Always visible/Docked at bottom) */}
-      <div className="border-t border-border-dark h-[450px]">
+      <div className="border-t border-border-dark h-[380px]">
         <TradePanel />
       </div>
     </div>

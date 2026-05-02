@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
-import { Wifi, Skull, ShieldAlert, LayoutGrid } from 'lucide-react';
+import { Wifi, Skull, ShieldAlert, LayoutGrid, Maximize, Columns } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
 
@@ -10,8 +10,15 @@ interface TopBarProps {
 }
 
 const TopBar = ({ onOpenScanner }: TopBarProps) => {
-  const { equity, dailyPnl, isConnected } = useTerminalStore();
+  const { equity, dailyPnl, isConnected, activeWorkspace, setActiveWorkspace, layoutMode, setLayoutMode } = useTerminalStore();
   const [now, setNow] = useState(new Date());
+
+  const workspaces = [
+    { id: 'NSE', label: 'NSE / BSE' },
+    { id: 'FOREX', label: 'Forex' },
+    { id: 'MACRO', label: 'Global Macro' },
+    { id: 'ANALYTICS', label: 'Analytics' }
+  ] as const;
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 1000);
@@ -42,38 +49,60 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
       
       {/* Left: Clocks */}
       <div className="flex items-center space-x-6 text-xs">
+        <div className="flex items-center space-x-1 mr-4">
+          <div className="w-2 h-2 bg-accent-amber rounded-sm"></div>
+          <span className="font-bold text-white tracking-tighter text-sm">APEX</span>
+        </div>
         {clocks.map(c => (
           <div key={c.label} className="flex space-x-2">
-            <span className="text-text-muted font-sans font-semibold">{c.label}</span>
-            <span className="font-number text-text-primary">
+            <span className="text-text-muted font-sans font-semibold text-[10px]">{c.label}</span>
+            <span className="font-number text-text-primary text-[10px]">
               {formatInTimeZone(now, c.tz, 'HH:mm:ss')}
             </span>
           </div>
         ))}
       </div>
 
-      {/* Center/Right: Account Metrics */}
+      {/* Center: Workspace Switcher */}
+      <div className="flex items-center bg-surface-bg/50 rounded-md p-0.5 border border-border-dark">
+        {workspaces.map(ws => (
+          <button
+            key={ws.id}
+            onClick={() => setActiveWorkspace(ws.id)}
+            className={clsx(
+              "px-4 py-1 text-[10px] font-bold uppercase tracking-wider transition-all rounded-[4px]",
+              activeWorkspace === ws.id 
+                ? "bg-accent-amber text-black shadow-[0_0_10px_rgba(240,165,0,0.4)]" 
+                : "text-text-muted hover:text-white"
+            )}
+          >
+            {ws.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Right: Account Metrics */}
       <div className="flex items-center space-x-6 text-xs">
         
         {/* Margin Usage */}
-        <div className="flex items-center space-x-2">
-          <span className="text-text-muted">Margin</span>
-          <div className="w-16 h-1.5 bg-surface-bg rounded-full overflow-hidden">
+        <div className="hidden lg:flex items-center space-x-2">
+          <span className="text-text-muted text-[10px]">Margin</span>
+          <div className="w-12 h-1 bg-surface-bg rounded-full overflow-hidden">
             <div className="h-full bg-accent-amber w-[45%]"></div>
           </div>
-          <span className="font-number text-text-primary">45%</span>
+          <span className="font-number text-text-primary text-[10px]">45%</span>
         </div>
 
         {/* Equity & PnL */}
         <div className="flex items-center space-x-4 border-l border-border-dark pl-6">
-          <div className="flex space-x-2">
-            <span className="text-text-muted">Equity</span>
-            <span className="font-number text-text-primary">₹{equity.toLocaleString()}</span>
+          <div className="flex flex-col items-end">
+            <span className="text-[9px] text-text-muted leading-none mb-1">EQUITY</span>
+            <span className="font-number text-text-primary leading-none">₹{equity.toLocaleString()}</span>
           </div>
-          <div className="flex space-x-2">
-            <span className="text-text-muted">Day P&L</span>
+          <div className="flex flex-col items-end border-l border-border-dark pl-4">
+            <span className="text-[9px] text-text-muted leading-none mb-1">DAY P&L</span>
             <span className={clsx(
-              "font-number font-bold",
+              "font-number font-bold leading-none",
               dailyPnl >= 0 ? "text-gain-green" : "text-loss-red"
             )}>
               {dailyPnl >= 0 ? "+" : ""}₹{dailyPnl.toLocaleString()}
@@ -84,34 +113,55 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
         {/* WebSocket Status */}
         <div className="flex items-center space-x-2 border-l border-border-dark pl-6">
           <Wifi 
-            size={14} 
+            size={12} 
             className={clsx(
               isConnected ? "text-gain-green animate-pulse" : "text-loss-red"
             )} 
           />
           <span className={clsx(
-            "font-number",
+            "font-number text-[10px] font-bold",
             isConnected ? "text-gain-green" : "text-loss-red"
           )}>
             {isConnected ? "LIVE" : "OFFLINE"}
           </span>
         </div>
 
+        {/* Layout Switcher (NSE Only) */}
+        {activeWorkspace === 'NSE' && (
+          <div className="flex items-center bg-primary-bg rounded border border-border-dark p-0.5 space-x-0.5">
+            <button 
+              onClick={() => setLayoutMode('SINGLE')}
+              className={clsx("p-1 rounded", layoutMode === 'SINGLE' ? "bg-accent-amber/20 text-accent-amber" : "text-text-muted hover:text-white")}
+              title="Single Chart"
+            ><Maximize size={12} /></button>
+            <button 
+              onClick={() => setLayoutMode('DUAL')}
+              className={clsx("p-1 rounded", layoutMode === 'DUAL' ? "bg-accent-amber/20 text-accent-amber" : "text-text-muted hover:text-white")}
+              title="Dual Chart"
+            ><Columns size={12} /></button>
+            <button 
+              onClick={() => setLayoutMode('QUAD')}
+              className={clsx("p-1 rounded", layoutMode === 'QUAD' ? "bg-accent-amber/20 text-accent-amber" : "text-text-muted hover:text-white")}
+              title="Quad Chart"
+            ><LayoutGrid size={12} /></button>
+          </div>
+        )}
+
         {/* Market Scanner Trigger */}
         <button 
           onClick={onOpenScanner}
-          className="ml-4 flex items-center space-x-2 bg-elevated-bg border border-border-dark hover:border-accent-amber text-text-secondary hover:text-white px-3 py-1 rounded transition-all text-[10px] font-bold uppercase tracking-wider"
+          className="flex items-center space-x-1.5 bg-elevated-bg border border-border-dark hover:border-accent-amber text-text-secondary hover:text-white px-2 py-1 rounded transition-all text-[9px] font-bold uppercase tracking-wider"
         >
-          <LayoutGrid size={14} className="text-accent-amber" />
+          <LayoutGrid size={12} className="text-accent-amber" />
           <span>Scanner</span>
         </button>
 
         {/* Kill Switch */}
         <button 
           onClick={handleKillAll}
-          className="ml-2 bg-loss-red hover:bg-red-700 text-white font-sans text-xs px-3 py-1 rounded flex items-center space-x-1 uppercase tracking-wider font-bold transition-colors shadow-[0_0_15px_rgba(255,61,61,0.3)]"
+          className="bg-loss-red hover:bg-red-700 text-white font-sans text-[10px] px-2 py-1 rounded flex items-center space-x-1 uppercase tracking-wider font-bold transition-colors shadow-[0_0_10px_rgba(255,61,61,0.2)]"
         >
-          <Skull size={14} />
+          <Skull size={12} />
           <span>Kill All</span>
         </button>
 

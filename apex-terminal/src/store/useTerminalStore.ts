@@ -22,9 +22,17 @@ interface TerminalState {
   // Data
   positions: Position[];
   logs: string[];
+  activeWorkspace: 'NSE' | 'FOREX' | 'MACRO' | 'ANALYTICS';
+  layoutMode: 'SINGLE' | 'DUAL' | 'QUAD';
+  marketUpdate: { symbol: string, price: number, time: number } | null;
+  socket: WebSocket | null;
   
   // Actions
   setConnection: (status: boolean) => void;
+  setSocket: (socket: WebSocket | null) => void;
+  setActiveWorkspace: (ws: 'NSE' | 'FOREX' | 'MACRO' | 'ANALYTICS') => void;
+  setLayoutMode: (mode: 'SINGLE' | 'DUAL' | 'QUAD') => void;
+  setMarketUpdate: (update: { symbol: string, price: number, time: number }) => void;
   updateMarketData: (data: any) => void;
   updatePortfolio: (data: any) => void;
   addLog: (log: string) => void;
@@ -38,8 +46,16 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   marginUsed: 0,
   positions: [],
   logs: [],
+  activeWorkspace: 'NSE',
+  layoutMode: 'QUAD',
+  marketUpdate: null,
+  socket: null,
 
   setConnection: (status) => set({ isConnected: status }),
+  setSocket: (socket) => set({ socket }),
+  setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
+  setLayoutMode: (layoutMode) => set({ layoutMode }),
+  setMarketUpdate: (marketUpdate) => set({ marketUpdate }),
   
   updateMarketData: (data) => set((state) => ({
     heartbeat: Date.now(),

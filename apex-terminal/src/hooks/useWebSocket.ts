@@ -3,11 +3,10 @@ import { useTerminalStore } from '../store/useTerminalStore';
 
 export const useWebSocket = () => {
   const socketRef = useRef<WebSocket | null>(null);
-  const { setConnection, updatePortfolio, addLog } = useTerminalStore();
+  const { setConnection, updatePortfolio, addLog, setSocket } = useTerminalStore();
 
   useEffect(() => {
-    // In production this would be the actual backend URL
-    const wsUrl = `ws://${window.location.hostname}:8000/ws`;
+    const wsUrl = `ws://127.0.0.1:8000/ws`;
     
     const connect = () => {
       const socket = new WebSocket(wsUrl);
@@ -15,6 +14,7 @@ export const useWebSocket = () => {
       socket.onopen = () => {
         console.log('Connected to Apex Backend');
         setConnection(true);
+        setSocket(socket);
       };
 
       socket.onmessage = (event) => {
@@ -26,7 +26,12 @@ export const useWebSocket = () => {
           } else if (data.type === 'LOG') {
             addLog(data.payload);
           } else if (data.type === 'MARKET') {
-            // handle market updates
+            const { setMarketUpdate } = useTerminalStore.getState();
+            setMarketUpdate({
+              symbol: data.payload.symbol,
+              price: data.payload.price,
+              time: data.payload.time
+            });
           }
         } catch (e) {
           // If not JSON, handle as raw log
@@ -37,6 +42,7 @@ export const useWebSocket = () => {
       socket.onclose = () => {
         console.log('Disconnected from Apex Backend');
         setConnection(false);
+        setSocket(null);
         // Attempt reconnect after 3s
         setTimeout(connect, 3000);
       };
