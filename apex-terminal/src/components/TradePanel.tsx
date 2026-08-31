@@ -1,13 +1,27 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Info, Settings2 } from 'lucide-react';
 import clsx from 'clsx';
 
+import { useTerminalStore } from '../store/useTerminalStore';
+
 const TradePanel = () => {
+  const { focusedIndex, selectedSymbols, marketUpdate } = useTerminalStore();
+  const currentSymbol = selectedSymbols[focusedIndex] || 'RELIANCE';
+
   const [orderType, setOrderType] = useState('MARKET');
   const [productType, setProductType] = useState('MIS');
   const [qty, setQty] = useState('100');
   const [price, setPrice] = useState('2945.20');
   const [sl, setSl] = useState('2930.00');
+
+  // Update price when symbol changes or real-time tick comes
+  useEffect(() => {
+    if (marketUpdate && marketUpdate.symbol === currentSymbol) {
+      if (orderType === 'MARKET') {
+        setPrice(marketUpdate.price.toFixed(2));
+      }
+    }
+  }, [marketUpdate, currentSymbol, orderType]);
 
   const riskAmount = (parseFloat(price) - parseFloat(sl)) * parseInt(qty || '0');
 
@@ -17,7 +31,7 @@ const TradePanel = () => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          symbol: 'RELIANCE', // Mocked for now, would come from selection
+          symbol: currentSymbol,
           side,
           qty,
           type: orderType,
@@ -61,7 +75,8 @@ const TradePanel = () => {
               <Search size={12} className="absolute left-2 top-2 text-text-muted" />
               <input 
                 type="text" 
-                defaultValue="RELIANCE"
+                value={currentSymbol}
+                readOnly
                 className="w-full bg-primary-bg border border-border-dark text-text-primary text-xs rounded py-1.5 pl-7 pr-2 focus:border-accent-amber outline-none font-bold uppercase"
               />
             </div>

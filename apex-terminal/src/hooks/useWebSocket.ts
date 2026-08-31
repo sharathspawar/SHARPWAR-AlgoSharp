@@ -3,7 +3,8 @@ import { useTerminalStore } from '../store/useTerminalStore';
 
 export const useWebSocket = () => {
   const socketRef = useRef<WebSocket | null>(null);
-  const { setConnection, updatePortfolio, addLog, setSocket } = useTerminalStore();
+  const heartbeatIntervalRef = useRef<number | null>(null);
+  const { setConnection, updatePortfolio, addLog, setSocket, addTradeEvent } = useTerminalStore();
 
   useEffect(() => {
     const wsUrl = `ws://127.0.0.1:8000/ws`;
@@ -12,9 +13,16 @@ export const useWebSocket = () => {
       const socket = new WebSocket(wsUrl);
       
       socket.onopen = () => {
-        console.log('Connected to Apex Backend');
+        console.log('Connected to AlgoSharp Backend');
         setConnection(true);
         setSocket(socket);
+
+        // Start heartbeat
+        heartbeatIntervalRef.current = window.setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ type: 'ping' }));
+          }
+        }, 30000);
       };
 
       socket.onmessage = (event) => {
@@ -32,6 +40,26 @@ export const useWebSocket = () => {
               price: data.payload.price,
               time: data.payload.time
             });
+          } else if (data.type === 'TICK') {
+            const { setMarketUpdate } = useTerminalStore.getState();
+            setMarketUpdate({
+              symbol: data.symbol,
+              price: data.price,
+              time: Date.now()
+            });
+          } else if (data.type === 'ORDER') {
+            addLog(`ORDER: ${JSON.stringify(data.payload)}`);
+          } else if (data.type === 'TRADE_EVENT') {
+            const { action, symbol, price, pnl } = data.payload;
+            addLog(`TRADE: ${action} ${symbol} @ ${price}`);
+            addTradeEvent(data.payload);
+            
+            // If equity/pnl are in the payload, update them
+            if (data.payload.equity !== undefined) {
+              updatePortfolio(data.payload);
+            }
+          } else if (data.type === 'pong') {
+            // Heartbeat response, ignore
           }
         } catch (e) {
           // If not JSON, handle as raw log
@@ -40,9 +68,12 @@ export const useWebSocket = () => {
       };
 
       socket.onclose = () => {
-        console.log('Disconnected from Apex Backend');
+        console.log('Disconnected from AlgoSharp Backend');
         setConnection(false);
         setSocket(null);
+        if (heartbeatIntervalRef.current) {
+          clearInterval(heartbeatIntervalRef.current);
+        }
         // Attempt reconnect after 3s
         setTimeout(connect, 3000);
       };
@@ -54,6 +85,9 @@ export const useWebSocket = () => {
 
     return () => {
       socketRef.current?.close();
+      if (heartbeatIntervalRef.current) {
+        clearInterval(heartbeatIntervalRef.current);
+      }
     };
   }, []);
 

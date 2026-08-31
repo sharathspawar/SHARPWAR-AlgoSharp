@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
-import { Wifi, Skull, ShieldAlert, LayoutGrid, Maximize, Columns } from 'lucide-react';
+import { Wifi, Skull, ShieldAlert, LayoutGrid, Maximize, Columns, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
 
@@ -17,7 +17,8 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
     { id: 'NSE', label: 'NSE / BSE' },
     { id: 'FOREX', label: 'Forex' },
     { id: 'MACRO', label: 'Global Macro' },
-    { id: 'ANALYTICS', label: 'Analytics' }
+    { id: 'ANALYTICS', label: 'Analytics' },
+    { id: 'ALPHA', label: 'Alpha Discovery', icon: Sparkles }
   ] as const;
 
   useEffect(() => {
@@ -51,7 +52,7 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
       <div className="flex items-center space-x-6 text-xs">
         <div className="flex items-center space-x-1 mr-4">
           <div className="w-2 h-2 bg-accent-amber rounded-sm"></div>
-          <span className="font-bold text-white tracking-tighter text-sm">APEX</span>
+          <span className="font-bold text-white tracking-tighter text-sm">AlgoSharp</span>
         </div>
         {clocks.map(c => (
           <div key={c.label} className="flex space-x-2">
@@ -70,13 +71,14 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
             key={ws.id}
             onClick={() => setActiveWorkspace(ws.id)}
             className={clsx(
-              "px-4 py-1 text-[10px] font-bold uppercase tracking-wider transition-all rounded-[4px]",
+              "px-4 py-1 text-[10px] font-bold uppercase tracking-wider transition-all rounded-[4px] flex items-center space-x-1.5",
               activeWorkspace === ws.id 
                 ? "bg-accent-amber text-black shadow-[0_0_10px_rgba(240,165,0,0.4)]" 
                 : "text-text-muted hover:text-white"
             )}
           >
-            {ws.label}
+            {ws.icon && <ws.icon size={10} />}
+            <span>{ws.label}</span>
           </button>
         ))}
       </div>

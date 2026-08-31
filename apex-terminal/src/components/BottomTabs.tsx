@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import clsx from 'clsx';
-import { Play, Pause, Square, Power } from 'lucide-react';
+import { Play, Pause, Square, Power, TrendingUp, TrendingDown } from 'lucide-react';
 import MarketIntelligence from './MarketIntelligence';
 import MacroView from './MacroView';
 import { useTerminalStore } from '../store/useTerminalStore';
@@ -8,11 +8,12 @@ import { useTerminalStore } from '../store/useTerminalStore';
 import OptionsChain from './OptionsChain';
 
 const BottomTabs = () => {
-  const { positions, logs, activeWorkspace } = useTerminalStore();
+  const { positions, holdings, logs, activeWorkspace } = useTerminalStore();
   const [activeTab, setActiveTab] = useState('POSITIONS');
 
   const tabs = [
     { id: 'POSITIONS', label: 'Open Positions' },
+    { id: 'HOLDINGS', label: 'Portfolio (CNC)' },
     { id: 'OPTIONS', label: 'Options Chain', hidden: activeWorkspace !== 'NSE' },
     { id: 'ORDERS', label: 'Order History' },
     { id: 'LOG', label: 'Trade Log' },
@@ -89,6 +90,56 @@ const BottomTabs = () => {
           </div>
         )}
 
+        {activeTab === 'HOLDINGS' && (
+          <div className="p-1">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="text-text-muted uppercase text-[9px] font-bold border-b border-border-dark">
+                  <th className="py-2 px-2">Symbol</th>
+                  <th className="py-2 px-2">Qty</th>
+                  <th className="py-2 px-2">Avg Cost</th>
+                  <th className="py-2 px-2">Current LTP</th>
+                  <th className="py-2 px-2">Total Value</th>
+                  <th className="py-2 px-2">Total P&L</th>
+                  <th className="py-2 px-2 text-right">Returns</th>
+                </tr>
+              </thead>
+              <tbody>
+                {holdings.length > 0 ? holdings.map((hold, i) => (
+                  <tr key={i} className="border-b border-border-dark/50 hover:bg-elevated-bg">
+                    <td className="py-2 px-2 font-sans font-bold text-text-primary">
+                      <div className="flex items-center space-x-1">
+                         <span>{hold.symbol}</span>
+                         {hold.pnl >= 0 ? <TrendingUp size={10} className="text-gain-green"/> : <TrendingDown size={10} className="text-loss-red"/>}
+                      </div>
+                    </td>
+                    <td className="py-2 px-2 text-text-secondary">{hold.qty}</td>
+                    <td className="py-2 px-2 text-text-muted">{hold.avg_price.toFixed(2)}</td>
+                    <td className="py-2 px-2 font-bold">{hold.ltp.toFixed(2)}</td>
+                    <td className="py-2 px-2 font-number">₹{(hold.qty * hold.ltp).toLocaleString()}</td>
+                    <td className={clsx(
+                      "py-2 px-2 font-bold",
+                      hold.pnl >= 0 ? "text-gain-green" : "text-loss-red"
+                    )}>
+                      {hold.pnl >= 0 ? "+" : ""}₹{hold.pnl.toLocaleString()}
+                    </td>
+                    <td className={clsx(
+                      "py-2 px-2 text-right font-bold",
+                      hold.pnl_pct >= 0 ? "text-gain-green" : "text-loss-red"
+                    )}>
+                      {hold.pnl_pct.toFixed(2)}%
+                    </td>
+                  </tr>
+                )) : (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-text-muted italic">No CNC holdings detected. Fetching from Zerodha...</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         {activeTab === 'OPTIONS' && <OptionsChain />}
 
         {activeTab === 'MACRO' && <MacroView />}
@@ -97,21 +148,12 @@ const BottomTabs = () => {
           <div className="flex flex-col space-y-2 p-2">
             <div className="flex items-center justify-between bg-primary-bg p-3 rounded border border-border-dark">
               <div className="flex flex-col">
-                <span className="font-sans font-bold text-text-primary">VWAP Mean Reversion (NSE)</span>
-                <span className="text-[10px] text-text-muted">Status: <span className="text-gain-green font-bold uppercase">Executing</span> | Trades: 12 | P&L: +₹2,100</span>
+                <span className="font-sans font-bold text-text-primary">AlgoSharp Autonomous Brain</span>
+                <span className="text-[10px] text-text-muted">Status: <span className="text-gain-green font-bold uppercase">Scanning</span> | Strategy: 3-Layer Supply/Demand</span>
               </div>
               <div className="flex space-x-2">
                 <button className="p-1.5 bg-accent-amber/10 hover:bg-accent-amber/20 rounded border border-accent-amber/20"><Pause size={14} className="text-accent-amber"/></button>
                 <button className="p-1.5 bg-loss-red/10 hover:bg-loss-red/20 rounded border border-loss-red/20"><Square size={14} className="text-loss-red"/></button>
-              </div>
-            </div>
-            <div className="flex items-center justify-between bg-primary-bg p-3 rounded border border-border-dark opacity-50">
-              <div className="flex flex-col">
-                <span className="font-sans font-bold text-text-primary">Trend Rider (Forex)</span>
-                <span className="text-[10px] text-text-muted">Status: <span className="text-text-muted font-bold uppercase">Paused</span> | Trades: 0 | P&L: ₹0</span>
-              </div>
-              <div className="flex space-x-2">
-                <button className="p-1.5 bg-gain-green/10 hover:bg-gain-green/20 rounded border border-gain-green/20"><Play size={14} className="text-gain-green"/></button>
               </div>
             </div>
           </div>
@@ -138,14 +180,6 @@ const BottomTabs = () => {
                   <td className="py-2 px-2 text-loss-red">SELL</td>
                   <td className="py-2 px-2 font-number">2945.20</td>
                   <td className="py-2 px-2"><span className="bg-gain-green/10 text-gain-green px-1 rounded text-[8px] font-bold uppercase">Filled</span></td>
-                </tr>
-                <tr className="border-b border-border-dark/30">
-                  <td className="py-2 px-2 text-text-muted font-number">14:55:12</td>
-                  <td className="py-2 px-2 font-bold">HDFCBANK</td>
-                  <td className="py-2 px-2">LIMIT</td>
-                  <td className="py-2 px-2 text-gain-green">BUY</td>
-                  <td className="py-2 px-2 font-number">1422.00</td>
-                  <td className="py-2 px-2"><span className="bg-loss-red/10 text-loss-red px-1 rounded text-[8px] font-bold uppercase">Rejected</span></td>
                 </tr>
               </tbody>
              </table>

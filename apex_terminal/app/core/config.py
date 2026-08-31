@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic_settings import BaseSettings
 import os
 
@@ -12,6 +13,7 @@ class Settings(BaseSettings):
     )
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     KAFKA_BOOTSTRAP_SERVERS: str = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+    DEV_MODE: bool = os.getenv("DEV_MODE", "true").lower() == "true"
 
     # Zerodha / Kite Connect
     KITE_API_KEY: Optional[str] = os.getenv("KITE_API_KEY")
