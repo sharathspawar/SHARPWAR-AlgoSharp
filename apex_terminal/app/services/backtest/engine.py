@@ -86,10 +86,12 @@ class BacktestOutput:
 
 class BacktestEngine:
     def __init__(self, strategy: StrategyBase, config: Optional[BacktestConfig] = None,
-                 on_new_day: Optional[Callable[[date], None]] = None):
+                 on_new_day: Optional[Callable[[date], None]] = None, event_calendar=None):
         self.strategy = strategy
         self.cfg = config or BacktestConfig()
         self.on_new_day = on_new_day
+        self.events = event_calendar          # optional EventCalendar: blocks new entries on event days
+        self.blocked_by_events = 0
         self.clock = SimClock()
         if hasattr(strategy, "clock"):
             strategy.clock = self.clock    # strategy reads historical time, not the wall clock
@@ -192,6 +194,7 @@ class BacktestEngine:
         equity = pd.Series(dict(equity_points)).sort_index()
         metrics = compute_metrics(self.trades, equity, cfg.initial_capital, in_position_bars,
                                   len(bars), self._traded_notional)
+        metrics["entries_blocked_by_events"] = self.blocked_by_events
         return BacktestOutput(self.trades, equity, metrics, self.rejected)
 
     # ------------------------------------------------------------------ execution
@@ -224,6 +227,12 @@ class BacktestEngine:
             return                                    # already positioned that way
         if self.pos_qty != 0:                          # flip: close the opposite side first
             await self._close(ref_price, t, f"FLIP_TO_{action}")
+        if self.events is not None:
+            why = self.events.block_reason(self.symbol, t.date())
+            if why:
+                await self._notify(sig, OrderStatus.REJECTED, ref_price, why)
+                self.blocked_by_events += 1
+                return
         if not want_long and self.cfg.product == "CNC":
             await self._notify(sig, OrderStatus.REJECTED, ref_price, "short not allowed in CNC")
             self.rejected += 1

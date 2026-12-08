@@ -68,7 +68,7 @@ async def angel_candles(symbol: str, interval: str, start: datetime, end: dateti
 
 async def run_backtest(strategy: str, symbol: str, bars: pd.DataFrame, config: BacktestConfig,
                        strategy_config: Optional[dict] = None, daily: Optional[pd.DataFrame] = None,
-                       nifty: Optional[pd.DataFrame] = None) -> BacktestOutput:
+                       nifty: Optional[pd.DataFrame] = None, event_calendar=None) -> BacktestOutput:
     strat, on_new_day = build_strategy(strategy, symbol, strategy_config or {}, daily, nifty)
-    engine = BacktestEngine(strat, config, on_new_day=on_new_day)
+    engine = BacktestEngine(strat, config, on_new_day=on_new_day, event_calendar=event_calendar)
     return await engine.run(bars, symbol)

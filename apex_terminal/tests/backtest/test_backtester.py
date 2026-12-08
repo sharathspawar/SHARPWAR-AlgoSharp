@@ -256,3 +256,37 @@ def test_unknown_depth_is_neutral_not_infinite_buy_pressure():
     assert buy_sell_pressure({"buy_quantity": 0, "sell_quantity": 0}) == 1.0   # Angel LTP mode
     assert buy_sell_pressure({"buy_quantity": 500, "sell_quantity": 0}) == 1.0
     assert buy_sell_pressure({"buy_quantity": 300, "sell_quantity": 100}) == 3.0
+
+
+# ---------------------------------------------------------------- event filter
+
+def test_event_calendar_rules():
+    from app.services.events.calendar import EventCalendar
+    from datetime import date
+    cal = EventCalendar(
+        [{"date": "2026-10-07", "type": "RBI_POLICY", "effect": "same_day"},
+         {"date": "2026-09-14", "type": "CPI", "effect": "next_session"},        # Mon → Tue
+         {"date": "2026-11-28", "type": "IIP", "effect": "next_session"}],       # Sat → Mon
+        {"AXISBANK": ["2026-10-17T12:30:00"],                                    # Saturday results
+         "WIPRO": ["2026-10-15T13:30:00"]})                                      # Thursday results
+    assert "RBI_POLICY" in cal.block_reason("SBIN", date(2026, 10, 7))
+    assert cal.block_reason("SBIN", date(2026, 9, 14)) is None and "CPI" in cal.block_reason("SBIN", date(2026, 9, 15))
+    assert "IIP" in cal.block_reason("SBIN", date(2026, 11, 30))
+    assert cal.block_reason("AXISBANK", date(2026, 10, 19)) and cal.block_reason("SBIN", date(2026, 10, 19)) is None
+    assert cal.block_reason("WIPRO", date(2026, 10, 15)) and cal.block_reason("WIPRO", date(2026, 10, 16))
+    assert cal.block_reason("WIPRO", date(2026, 10, 19)) is None
+
+
+def test_committed_macro_calendar_loads():
+    from app.services.events.calendar import EventCalendar
+    from datetime import date
+    cal = EventCalendar.load()
+    assert cal.block_reason("X", date(2026, 12, 4)) and cal.block_reason("X", date(2026, 10, 13))
+
+
+async def test_backtest_blocks_entries_on_event_days_without_phantom_position():
+    from app.services.events.calendar import EventCalendar
+    cal = EventCalendar([{"date": "2026-12-01", "type": "RBI_POLICY", "effect": "same_day"}])
+    s = Scripted({0: "BUY", 2: "EXIT_LONG"})
+    out = await BacktestEngine(s, cfg(), event_calendar=cal).run(bars([(100,) * 4] * 4), SYM)
+    assert out.trades == [] and out.metrics["entries_blocked_by_events"] == 1 and "REJECTED" in s.updates

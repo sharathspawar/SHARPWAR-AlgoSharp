@@ -188,3 +188,12 @@ async def test_other_errors_do_not_drop_a_symbol():
     s.strategies["SBIN"] = core.AlgoSharpCore("p", {"symbol": "SBIN", "clock": clock})
     await s.seed_day()
     assert s.dropped == [] and "SBIN" in s.strategies and s.errors
+
+
+async def test_paper_session_blocks_entries_on_event_days_only():
+    from app.services.events.calendar import EventCalendar
+    cal = EventCalendar([], {"A": ["2026-12-09T15:30:00"]})
+    s, _ = await session_at(datetime(2026, 12, 9, 11, 0), symbols=("A", "B"), event_calendar=cal)
+    await s.handle_signal(sig("BUY", sym="A"), 100.0)
+    await s.handle_signal(sig("BUY", sym="B"), 100.0)
+    assert set(s.broker.positions) == {"B"} and "A results" in s.blocked[-1]["reason"]

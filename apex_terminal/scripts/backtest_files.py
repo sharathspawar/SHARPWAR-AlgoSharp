@@ -23,6 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from app.services.backtest.engine import BacktestConfig, trades_as_dicts  # noqa: E402
 from app.services.backtest.runner import INTERVAL_SECONDS, run_backtest  # noqa: E402
+from app.services.events.calendar import EventCalendar  # noqa: E402
 
 
 def read(path: pathlib.Path) -> pd.DataFrame:
@@ -40,6 +41,9 @@ async def main() -> None:
     ap.add_argument("--slippage-bps", type=float, default=3)
     ap.add_argument("--product", default="MIS")
     ap.add_argument("--symbols", nargs="*")
+    ap.add_argument("--events", choices=["none", "macro", "results", "both"], default="none",
+                    help="block new entries on scheduled event days (app/services/events/calendar.py)")
+    ap.add_argument("--results-path", help="JSON {SYMBOL: [iso datetimes]} of company results dates")
     ap.add_argument("--out")
     args = ap.parse_args()
 
@@ -48,12 +52,18 @@ async def main() -> None:
     symbols = args.symbols or sorted(p.name.split("_")[0] for p in d.glob(f"*_{args.interval}.csv"))
     cfg = BacktestConfig(initial_capital=args.capital, product=args.product, slippage_bps=args.slippage_bps,
                          leverage=args.leverage, bar_seconds=INTERVAL_SECONDS[args.interval])
+    calendar = None
+    if args.events != "none":
+        calendar = EventCalendar.load(results_path=args.results_path,
+                                      use_macro=args.events in ("macro", "both"),
+                                      use_results=args.events in ("results", "both"))
+        print("event calendar:", calendar.summary())
     per_symbol, all_trades, curves = {}, [], {}
     t0 = time.time()
     for s in symbols:
         bars = read(d / f"{s}_{args.interval}.csv")
         daily = read(d / f"{s}_1d.csv")
-        out = await run_backtest(args.strategy, s, bars, cfg, {"capital": args.capital}, daily, nifty)
+        out = await run_backtest(args.strategy, s, bars, cfg, {"capital": args.capital}, daily, nifty, calendar)
         per_symbol[s] = out.metrics
         all_trades += trades_as_dicts(out.trades)
         curves[s] = out.equity_curve
@@ -74,6 +84,8 @@ async def main() -> None:
         "strategy": args.strategy, "symbols": len(symbols), "interval": args.interval,
         "period": [str(min(c.index.min() for c in curves.values())), str(max(c.index.max() for c in curves.values()))],
         "capital_per_symbol": args.capital, "leverage": args.leverage, "slippage_bps": args.slippage_bps,
+        "events": args.events,
+        "entries_blocked_by_events": sum(m.get("entries_blocked_by_events", 0) for m in per_symbol.values()),
         "trades": len(all_trades),
         "longs": sum(t["direction"] == "LONG" for t in all_trades),
         "shorts": sum(t["direction"] == "SHORT" for t in all_trades),
