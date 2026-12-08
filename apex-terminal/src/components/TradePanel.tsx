@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, Info, Settings2 } from 'lucide-react';
 import clsx from 'clsx';
 

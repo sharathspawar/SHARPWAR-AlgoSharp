@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     SHOONYA_VENDOR_CODE: Optional[str] = os.getenv("SHOONYA_VENDOR_CODE")
     SHOONYA_IMEI: Optional[str] = os.getenv("SHOONYA_IMEI", "abc12345")
 
+    # NSE public MCP servers (display / research data only, see app/services/nse)
+    NSE_MCP_CM_MARKET_URL: str = os.getenv("NSE_MCP_CM_MARKET_URL", "https://mcp.nseindia.in/cmmkt/mcp")
+    NSE_MCP_BHAVCOPY_URL: str = os.getenv("NSE_MCP_BHAVCOPY_URL", "https://mcp.nseindia.in/bhavcopy/cm/mcp")
+
     class Config:
         case_sensitive = True
 

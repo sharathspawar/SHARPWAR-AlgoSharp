@@ -1,52 +1,52 @@
-import React from 'react';
 import clsx from 'clsx';
+import { fmtAsOf, fmtPct, fmtPrice, latestAsOf, useNseIndices } from '../lib/nse';
 
-// Mock Data for Global Strip
-const Tickers = [
-  { symbol: 'NIFTY 50', price: '22,453.30', change: '+0.45%', up: true },
-  { symbol: 'SENSEX', price: '73,952.10', change: '+0.41%', up: true },
-  { symbol: 'BANKNIFTY', price: '48,159.00', change: '-0.12%', up: false },
-  { symbol: 'SGX NIFTY', price: '22,510.50', change: '+0.51%', up: true },
-  { symbol: 'S&P 500', price: '5,145.20', change: '+0.11%', up: true },
-  { symbol: 'NASDAQ', price: '18,124.80', change: '+0.25%', up: true },
-  { symbol: 'VIX INDIA', price: '14.15', change: '-1.20%', up: false },
-  { symbol: 'US VIX', price: '13.80', change: '+2.10%', up: true },
-  { symbol: 'GOLD', price: '2,156.40', change: '+0.80%', up: true },
-  { symbol: 'CRUDE WTI', price: '82.15', change: '-0.40%', up: false },
-  { symbol: 'USD/INR', price: '83.24', change: '-0.05%', up: false },
-  { symbol: 'BTC/USD', price: '68,450', change: '+1.45%', up: true },
+// NSE live index names (as returned by cm_get_live_indices).
+// Non-NSE instruments (SENSEX, S&P 500, gold, crude, USD/INR, BTC) have no data
+// source yet, so they are not shown rather than shown with made-up numbers.
+const INDEX_NAMES = [
+  'NIFTY 50',
+  'NIFTY BANK',
+  'NIFTY FIN SERVICE',
+  'NIFTY NEXT 50',
+  'NIFTY MID SELECT',
+  'NIFTY MIDCAP 100',
+  'NIFTY SMLCAP 100',
+  'NIFTY IT',
+  'INDIA VIX',
 ];
 
-const Sparkline = ({ up }: { up: boolean }) => {
-  const color = up ? 'var(--color-gain-green)' : 'var(--color-loss-red)';
-  // simple mock path
-  const path = up 
-    ? "M 0 10 L 5 8 L 10 9 L 15 5 L 20 6 L 25 2"
-    : "M 0 2 L 5 4 L 10 3 L 15 8 L 20 7 L 25 10";
-  return (
-    <svg width="25" height="12" viewBox="0 0 25 12" className="opacity-75">
-      <path d={path} fill="transparent" stroke={color} strokeWidth="1.5" />
-    </svg>
-  );
-};
-
 const GlobalMarkets = () => {
+  const { data, isPending, isError } = useNseIndices(INDEX_NAMES);
+  const indices = data?.indices ?? [];
+  const asOf = fmtAsOf(latestAsOf(indices));
+
   return (
-    <div className="h-8 border-b border-border-dark bg-primary-bg overflow-hidden flex items-center shrink-0">
-      <div className="flex animate-marquee whitespace-nowrap px-4 space-x-6">
-        {/* We would duplicate this for an infinite marquee effect, but flex wrap/scroll is fine too */}
+    <div className="h-8 border-b border-border-dark bg-primary-bg flex items-center shrink-0">
+      <div className="flex-1 min-w-0 overflow-x-auto whitespace-nowrap px-4">
         <div className="flex space-x-8">
-            {Tickers.map(t => (
-            <div key={t.symbol} className="flex items-center space-x-3 text-[11px] select-none">
-                <span className="text-text-muted font-sans font-bold">{t.symbol}</span>
-                <span className="font-number text-text-primary">{t.price}</span>
-                <span className={clsx("font-number font-bold", t.up ? "text-gain-green" : "text-loss-red")}>
-                {t.change}
+          {isPending && <span className="text-[11px] text-text-muted">Loading NSE indices…</span>}
+          {isError && !data && <span className="text-[11px] text-loss-red">NSE indices unavailable</span>}
+          {indices.map(t => {
+            const up = (t.pct_change ?? 0) >= 0;
+            return (
+              <div key={t.name} className="flex items-center space-x-3 text-[11px] select-none">
+                <span className="text-text-muted font-sans font-bold">{t.name}</span>
+                <span className="font-number text-text-primary">{fmtPrice(t.last)}</span>
+                <span className={clsx('font-number font-bold', up ? 'text-gain-green' : 'text-loss-red')}>
+                  {fmtPct(t.pct_change)}
                 </span>
-                <Sparkline up={t.up} />
-            </div>
-            ))}
+              </div>
+            );
+          })}
         </div>
+      </div>
+      <div
+        className="shrink-0 px-3 h-full flex items-center border-l border-border-dark text-[10px] text-text-muted font-bold uppercase tracking-wide"
+        title="NSE public feed, delayed 1-5 minutes. Not for trading decisions."
+      >
+        NSE · delayed{asOf ? ` · ${asOf}` : ''}
+        {isError && data && <span className="ml-2 text-loss-red normal-case">(refresh failed)</span>}
       </div>
     </div>
   );

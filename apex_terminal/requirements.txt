@@ -3,7 +3,7 @@ fastapi>=0.104.0
 uvicorn[standard]>=0.23.2
 
 # Database
-sqlalchemy>=2.0.23
+sqlalchemy[asyncio]>=2.0.23
 asyncpg>=0.28.0
 alembic>=1.12.1
 
@@ -33,6 +33,7 @@ structlog>=23.2.0
 kiteconnect>=5.0.1
 NorenRestApiPy>=0.0.22
 smartapi-python>=1.5.5
+websocket-client>=1.6.0  # undeclared dependency of smartapi-python
 pyotp>=2.9.0
 logzero>=1.7.0
 

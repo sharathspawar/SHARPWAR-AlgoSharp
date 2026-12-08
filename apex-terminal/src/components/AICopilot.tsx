@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Send, Sparkles, MessageSquare, ShieldCheck, History } from 'lucide-react';
+import { useState } from 'react';
+import { Send, Sparkles, ShieldCheck, History } from 'lucide-react';
 import clsx from 'clsx';
 
 interface Message {

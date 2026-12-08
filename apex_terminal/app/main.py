@@ -7,11 +7,12 @@ import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
-from app.api.routes import auth, websocket, market, orders, ai, backtest
+from app.api.routes import auth, websocket, market, orders, ai, backtest, nse
 from app.services.websocket_manager import ws_manager
 from app.core.dev_state import dev_state
 from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick
 from app.services.data_ingestion.angel_feed import angel_feed
+from app.services.nse.service import nse_data
 
 # Configure structured logging
 structlog.configure(
@@ -45,6 +46,7 @@ app.include_router(market.router, prefix=f"{settings.API_V1_STR}/market", tags=[
 app.include_router(orders.router, prefix=f"{settings.API_V1_STR}/orders", tags=["orders"])
 app.include_router(ai.router, prefix=f"{settings.API_V1_STR}/ai", tags=["ai"])
 app.include_router(backtest.router, prefix=f"{settings.API_V1_STR}/backtest", tags=["backtest"])
+app.include_router(nse.router, prefix=f"{settings.API_V1_STR}/nse", tags=["nse"])
 
 @app.get("/health")
 async def health_check():
@@ -279,6 +281,11 @@ async def close_position(request: Request):
 async def get_monitored():
     """List all trades currently under tick-level monitoring."""
     return {"trades": list(dev_state.monitored_trades.values()), "count": len(dev_state.monitored_trades)}
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    await nse_data.aclose()
 
 
 @app.on_event("startup")

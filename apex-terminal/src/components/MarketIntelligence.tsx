@@ -1,4 +1,3 @@
-import React from 'react';
 import { Newspaper, Globe, Calendar, Zap, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 
 const MarketIntelligence = () => {
