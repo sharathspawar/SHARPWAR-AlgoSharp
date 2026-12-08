@@ -71,7 +71,7 @@ def scores(close: pd.DataFrame) -> dict:
             "mom12_1_regime": mom12, "_regime": regime_on, "_ew": ew}
 
 
-def simulate(name, close, open_, sc, capital):
+def simulate(name, close, open_, sc, capital, tax=True):
     dates = close.index
     month_end = dates[pd.Series(dates.month, index=dates).ne(pd.Series(dates.month, index=dates).shift(-1)).values]
     rebal_exec = {}                                            # exec date -> signal date
@@ -91,7 +91,7 @@ def simulate(name, close, open_, sc, capital):
     for d in dates:
         fy = d.year if d.month > 3 else d.year - 1
         if last_fy is not None and fy != last_fy:
-            taxes_paid_now = _fy_tax(realized, last_fy)
+            taxes_paid_now = _fy_tax(realized, last_fy) if tax else 0.0
             cash -= taxes_paid_now
             taxes_paid += taxes_paid_now
         last_fy = fy
@@ -173,6 +173,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--capital", type=float, default=500_000)
     ap.add_argument("--listed-before", help="only stocks with data on/before this date (reduces IPO-winner bias)")
+    ap.add_argument("--no-tax", action="store_true", help="skip the approximate capital-gains tax")
     a = ap.parse_args()
     close, open_, _ = load(a.listed_before)
     print("universe:", close.shape[1], "stocks")
@@ -180,7 +181,7 @@ def main():
     out = {"capital": a.capital, "k": K, "slippage_bps_per_side": SLIP * 1e4, "strategies": {}}
     start = close.index[261]
     for name in STRATS:
-        eq, info = simulate(name, close, open_, sc, a.capital)
+        eq, info = simulate(name, close, open_, sc, a.capital, tax=not a.no_tax)
         out["strategies"][name] = {
             "full": perf(eq, start), "in_sample_2011_2018": perf(eq, start, IS_END),
             "out_of_sample_2019_2026": perf(eq, IS_END + pd.Timedelta(days=1)),
@@ -189,7 +190,8 @@ def main():
         }
         print(f"{name:16s} full {out['strategies'][name]['full']}  IS {out['strategies'][name]['in_sample_2011_2018'].get('sharpe')}  "
               f"OOS {out['strategies'][name]['out_of_sample_2019_2026']}  charges ₹{info['charges']:,.0f} tax ₹{info['taxes']:,.0f}", flush=True)
-        eq.to_frame("equity").to_csv(DATA / f"lt_equity_{name}_{int(a.capital)}.csv")
+        tag = (f"_{a.listed_before}" if a.listed_before else "") + ("_notax" if a.no_tax else "")
+        eq.to_frame("equity").to_csv(DATA / f"lt_equity_{name}_{int(a.capital)}{tag}.csv")
     ew = sc["_ew"].loc[start:] * a.capital / sc["_ew"].loc[start]
     out["benchmark_equal_weight_no_costs"] = {"full": perf(ew), "in_sample_2011_2018": perf(ew, None, IS_END),
                                               "out_of_sample_2019_2026": perf(ew, IS_END + pd.Timedelta(days=1))}
@@ -205,7 +207,7 @@ def main():
     print("\nbenchmark EW (no costs):", out["benchmark_equal_weight_no_costs"])
     print("benchmark NIFTY 50:", out["benchmark_nifty50_price_index"])
     print("selected (in-sample):", is_best, "→ out-of-sample", out["strategies"][is_best]["out_of_sample_2019_2026"])
-    tag = f"_{a.listed_before}" if a.listed_before else ""
+    tag = (f"_{a.listed_before}" if a.listed_before else "") + ("_notax" if a.no_tax else "")
     (DATA / f"longterm_{int(a.capital)}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
 
 
