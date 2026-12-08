@@ -53,7 +53,8 @@ class TradingSession:
     def __init__(self, symbols: List[str], fetch: FetchFn, *, capital: float = 10_000.0,
                  broker: Optional[PaperBroker] = None, clock=None, on_event: Optional[EventFn] = None,
                  max_trades_per_day: int = MAX_TRADES_PER_DAY, max_daily_loss: float = MAX_DAILY_LOSS,
-                 max_open_positions: int = MAX_OPEN_POSITIONS, request_spacing_s: float = CANDLE_REQUEST_SPACING_S):
+                 max_open_positions: int = MAX_OPEN_POSITIONS, request_spacing_s: float = CANDLE_REQUEST_SPACING_S,
+                 event_calendar=None):
         self.symbols = [s.upper() for s in symbols]
         self.fetch = fetch
         self.clock = clock or WallClock()
@@ -63,6 +64,7 @@ class TradingSession:
         self.max_daily_loss = max_daily_loss
         self.max_open_positions = max_open_positions
         self.request_spacing_s = request_spacing_s
+        self.events = event_calendar          # optional EventCalendar: no new entries on scheduled event days
         self.strategies: Dict[str, AlgoSharpCore] = {}
         self.last_price: Dict[str, float] = {}
         self.last_candle: Dict[str, datetime] = {}
@@ -223,7 +225,7 @@ class TradingSession:
 
     # ------------------------------------------------------------------ orders out
 
-    def entry_block_reason(self) -> Optional[str]:
+    def entry_block_reason(self, symbol: Optional[str] = None) -> Optional[str]:
         if dev_state.trading_halted:
             return f"trading halted ({dev_state.halt_reason or 'kill switch'})"
         day_pnl = self.day_pnl()
@@ -233,6 +235,8 @@ class TradingSession:
             return f"max {self.max_trades_per_day} trades per day reached"
         if len(self.broker.positions) >= self.max_open_positions:
             return f"max {self.max_open_positions} open positions"
+        if self.events is not None and symbol is not None:
+            return self.events.block_reason(symbol, self.clock.now().date())
         return None
 
     def day_pnl(self) -> float:
@@ -242,7 +246,7 @@ class TradingSession:
         now = self.clock.now()
         is_entry = sig.action in ("BUY", "SELL")
         if is_entry:
-            why = self.entry_block_reason()
+            why = self.entry_block_reason(sig.symbol)
             if why:
                 self.blocked.append({"time": now.isoformat(), "symbol": sig.symbol, "action": sig.action, "reason": why})
                 await self._notify(sig, OrderStatus.REJECTED, ltp)
@@ -299,6 +303,7 @@ class TradingSession:
                        "max_open_positions": self.max_open_positions},
             "day_pnl": round(self.day_pnl(), 2),
             "entry_block": self.entry_block_reason(),
+            "market_event_today": (self.events.market.get(self.clock.now().date()) if self.events else None),
             "blocked_recent": list(self.blocked)[-10:],
             "errors_recent": list(self.errors)[-10:],
             **self.broker.snapshot(self.last_price),

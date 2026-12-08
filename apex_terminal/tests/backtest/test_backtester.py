@@ -256,3 +256,63 @@ def test_unknown_depth_is_neutral_not_infinite_buy_pressure():
     assert buy_sell_pressure({"buy_quantity": 0, "sell_quantity": 0}) == 1.0   # Angel LTP mode
     assert buy_sell_pressure({"buy_quantity": 500, "sell_quantity": 0}) == 1.0
     assert buy_sell_pressure({"buy_quantity": 300, "sell_quantity": 100}) == 3.0
+
+
+# ---------------------------------------------------------------- event filter
+
+def test_event_calendar_rules():
+    from app.services.events.calendar import EventCalendar
+    from datetime import date
+    cal = EventCalendar(
+        [{"date": "2026-10-07", "type": "RBI_POLICY", "effect": "same_day"},
+         {"date": "2026-09-14", "type": "CPI", "effect": "next_session"},        # Mon → Tue
+         {"date": "2026-11-28", "type": "IIP", "effect": "next_session"}],       # Sat → Mon
+        {"AXISBANK": ["2026-10-17T12:30:00"],                                    # Saturday results
+         "WIPRO": ["2026-10-15T13:30:00"]})                                      # Thursday results
+    assert "RBI_POLICY" in cal.block_reason("SBIN", date(2026, 10, 7))
+    assert cal.block_reason("SBIN", date(2026, 9, 14)) is None and "CPI" in cal.block_reason("SBIN", date(2026, 9, 15))
+    assert "IIP" in cal.block_reason("SBIN", date(2026, 11, 30))
+    assert cal.block_reason("AXISBANK", date(2026, 10, 19)) and cal.block_reason("SBIN", date(2026, 10, 19)) is None
+    assert cal.block_reason("WIPRO", date(2026, 10, 15)) and cal.block_reason("WIPRO", date(2026, 10, 16))
+    assert cal.block_reason("WIPRO", date(2026, 10, 19)) is None
+
+
+def test_committed_macro_calendar_loads():
+    from app.services.events.calendar import EventCalendar
+    from datetime import date
+    cal = EventCalendar.load()
+    assert cal.block_reason("X", date(2026, 12, 4)) and cal.block_reason("X", date(2026, 10, 13))
+
+
+async def test_backtest_blocks_entries_on_event_days_without_phantom_position():
+    from app.services.events.calendar import EventCalendar
+    cal = EventCalendar([{"date": "2026-12-01", "type": "RBI_POLICY", "effect": "same_day"}])
+    s = Scripted({0: "BUY", 2: "EXIT_LONG"})
+    out = await BacktestEngine(s, cfg(), event_calendar=cal).run(bars([(100,) * 4] * 4), SYM)
+    assert out.trades == [] and out.metrics["entries_blocked_by_events"] == 1 and "REJECTED" in s.updates
+
+
+async def test_trade_frequency_controls(monkeypatch):
+    from app.services.strategy import algosharp_core as core
+    daily, intraday = synthetic_market()
+    seen = []
+
+    def scored(**kw):
+        seen.append(kw["score_threshold"])
+        p = kw["df_intraday"]["close"].iloc[-1]
+        return dict(symbol=SYM, signal="BUY", entry=p, target=p * 1.004, stop_loss=p * 0.99,
+                    reason="forced", confidence=80, live_beta=1.0)
+    monkeypatch.setattr(core, "_generate_signal", scored)
+    run = lambda c: run_backtest("algosharp_core", SYM, intraday, cfg(initial_capital=10_000, leverage=5),
+                                 {"capital": 10_000, **c}, daily, daily)
+    base = await run({})
+    one = await run({"max_trades_per_day": 1})
+    far = await run({"min_target_pct": 0.0075})            # target only 0.4% away → every setup skipped
+    assert base.metrics["total_trades"] > one.metrics["total_trades"]
+    by_day = {}
+    for t in one.trades:
+        by_day[t.entry_time.date()] = by_day.get(t.entry_time.date(), 0) + 1
+    assert max(by_day.values()) == 1
+    assert far.metrics["total_trades"] == 0
+    await run({"score_threshold": 95})
+    assert 95 in seen and 60 in seen

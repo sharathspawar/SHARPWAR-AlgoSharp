@@ -8,6 +8,7 @@ from app.core.config import settings
 from app.core.trading_config import STOCK_UNIVERSE
 from app.schemas.market import Tick
 from app.services.data_ingestion.angel_feed import angel_feed
+from app.services.events.calendar import EventCalendar
 from app.services.trading.paper_broker import PaperBroker
 from app.services.trading.session import TradingSession
 from app.services.websocket_manager import ws_manager
@@ -30,8 +31,11 @@ def get_session() -> TradingSession:
     global _session
     if _session is None:
         broker = PaperBroker(capital=settings.PAPER_CAPITAL, log_path=settings.PAPER_LOG_PATH)
+        calendar = None
+        if settings.EVENT_FILTER:
+            calendar = EventCalendar.load(results_path=settings.EVENTS_RESULTS_PATH or None)
         _session = TradingSession(configured_symbols(), angel_feed.get_candles, capital=settings.PAPER_CAPITAL,
-                                  broker=broker, on_event=_broadcast)
+                                  broker=broker, on_event=_broadcast, event_calendar=calendar)
     return _session
 
 
