@@ -122,7 +122,8 @@ GAP_UP_WAIT_MINS    = 30
 # Lesson (COALINDIA trade): growing sell wall = exit immediately.
 SELL_WALL_GROW_CHECKS = 3       # Consecutive checks showing sell wall growing
 # Lesson: dead trade = free up capital.
-STAGNANT_CHECKS       = 6       # Checks without 30% progress toward target
+STAGNANT_MINUTES      = 30      # Exit if no 30% progress toward target after this many minutes
+STAGNANT_CHECKS       = 6       # DEPRECATED: counted ticks (exited after ~6 s live); kept for reference only
 
 # ── Market context ─────────────────────────────────────────────────────────
 # Update manually at session start. Source: NSE website / broker terminal.
