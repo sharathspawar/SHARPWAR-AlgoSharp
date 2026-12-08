@@ -1,31 +1,42 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createChart, ColorType } from 'lightweight-charts';
 import type { IChartApi, ISeriesApi, IPriceLine } from 'lightweight-charts';
 import { Maximize2, Settings, Crosshair, TrendingUp, BarChart2, Layers, Camera, Target, ArrowUpCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
+import { NseHttpError, fmtPrice, useNseHistory, useNseQuote } from '../lib/nse';
+import type { NseQuote } from '../lib/nse';
 
-// Generate more realistic intraday data based on timeframe
-const generateData = (tf: string) => {
-  const data = [];
-  let time = Math.floor(Date.now() / 1000) - (200 * 60 * 5);
-  let currentPrice = 2945;
-  const interval = tf.includes('m') ? parseInt(tf) * 60 : 
-                   tf.includes('H') ? parseInt(tf) * 3600 : 86400;
+const EMA_PERIOD = 20;
 
-  for (let i = 0; i < 200; i++) {
-    const volatility = currentPrice * 0.002;
-    const open = currentPrice + (Math.random() - 0.5) * volatility;
-    const high = open + Math.random() * volatility;
-    const low = open - Math.random() * volatility;
-    const close = low + Math.random() * (high - low);
-    
-    data.push({ time: time as any, open, high, low, close });
-    currentPrice = close;
-    time += interval;
+interface Bar { time: string; open: number; high: number; low: number; close: number }
+
+/** Exponential moving average of closes; the first value is the SMA of the first `period` bars. */
+const ema = (bars: Bar[], period: number) => {
+  const out: { time: string; value: number }[] = [];
+  if (bars.length < period) return out;
+  const k = 2 / (period + 1);
+  let prev = bars.slice(0, period).reduce((sum, b) => sum + b.close, 0) / period;
+  out.push({ time: bars[period - 1].time, value: prev });
+  for (let i = period; i < bars.length; i++) {
+    prev = bars[i].close * k + prev * (1 - k);
+    out.push({ time: bars[i].time, value: prev });
   }
-  return data;
+  return out;
 };
+
+/**
+ * Today's daily bar from the delayed live quote, when NSE's end-of-day history
+ * does not have today yet. Null outside market days or if the quote lacks O/H/L.
+ */
+const todayBarFrom = (quote: NseQuote | undefined, lastHistoryDate: string | undefined): Bar | null => {
+  if (!quote?.as_of || quote.open == null || quote.high == null || quote.low == null) return null;
+  const date = quote.as_of.slice(0, 10); // backend sends IST timestamps
+  if (!lastHistoryDate || date <= lastHistoryDate) return null;
+  return { time: date, open: quote.open, high: quote.high, low: quote.low, close: quote.ltp };
+};
+
+const INTRADAY_UNAVAILABLE = 'Intraday candles need a broker feed, which is not connected yet. NSE public data is daily.';
 
 interface PlannedOrder {
   entry: number;
@@ -58,8 +69,8 @@ const MainChart = (props: MainChartProps) => {
     setSymbol(initialSymbol);
   }, [initialSymbol]);
 
-  const { positions, socket, marketUpdate, maximizedIndex, setMaximizedIndex } = useTerminalStore();
-  const [timeframe, setTimeframe] = useState('5m');
+  const { positions, socket, maximizedIndex, setMaximizedIndex } = useTerminalStore();
+  const [timeframe, setTimeframe] = useState('1D');
   const [showIndicators, setShowIndicators] = useState(false);
   const [chartType, setChartType] = useState<'CANDLE' | 'LINE'>('CANDLE');
   const [selectedTool, setSelectedTool] = useState<string | null>(null);
@@ -120,80 +131,107 @@ const MainChart = (props: MainChartProps) => {
     return () => {
       observer.disconnect();
       chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      emaSeriesRef.current = null;
+      priceLinesRef.current = [];
     };
   }, []);
 
-  // Update Data and Series
+  // ---- Data: NSE daily history + today's bar from the delayed live quote ----
+  const isDaily = timeframe === '1D';
+  const history = useNseHistory(symbol, 12, isDaily);
+  const liveQuote = useNseQuote(symbol, isDaily);
+  const candles = history.data?.candles;
+  const todayBar = useMemo(
+    () => todayBarFrom(liveQuote.data, candles?.[candles.length - 1]?.time),
+    [liveQuote.data, candles]
+  );
+  const lastBar: Bar | undefined = todayBar ?? candles?.[candles.length - 1];
+  const lastHistoryEmaRef = useRef<number | null>(null);
+
+  // Build the series whenever the history, symbol or chart type changes.
   useEffect(() => {
-    if (!chartRef.current) return;
-    
-    const fetchData = async () => {
-      try {
-          if (seriesRef.current) {
-            chartRef.current.removeSeries(seriesRef.current);
-            seriesRef.current = null;
-          }
-          if (emaSeriesRef.current) {
-            chartRef.current.removeSeries(emaSeriesRef.current);
-            emaSeriesRef.current = null;
-          }
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (seriesRef.current) {
+      chart.removeSeries(seriesRef.current);
+      seriesRef.current = null;
+    }
+    if (emaSeriesRef.current) {
+      chart.removeSeries(emaSeriesRef.current);
+      emaSeriesRef.current = null;
+    }
+    priceLinesRef.current = [];
+    lastHistoryEmaRef.current = null;
+    if (!isDaily || !candles || candles.length === 0) return;
 
-          // Map TF to backend interval
-          const intervalMap: Record<string, string> = {
-            '1m': 'minute', '5m': '5minute', '15m': '15minute', '30m': '30minute', '1H': '60minute', '1D': 'day'
-          };
-          const interval = intervalMap[timeframe] || '5minute';
+    const bars: Bar[] = candles.map(c => ({ time: c.time, open: c.open, high: c.high, low: c.low, close: c.close }));
+    if (chartType === 'CANDLE') {
+      const candleSeries = chart.addCandlestickSeries({
+        upColor: '#00C853',
+        downColor: '#FF3D3D',
+        borderVisible: false,
+        wickUpColor: '#00C853',
+        wickDownColor: '#FF3D3D',
+      });
+      candleSeries.setData(bars);
+      seriesRef.current = candleSeries;
+    } else {
+      const lineSeries = chart.addLineSeries({ color: '#00C853', lineWidth: 2 });
+      lineSeries.setData(bars.map(b => ({ time: b.time, value: b.close })));
+      seriesRef.current = lineSeries;
+    }
 
-          let data: any[] = [];
-          try {
-            const response = await fetch(`http://localhost:8000/chart/${symbol}?interval=${interval}`);
-            const result = await response.json();
-            if (result.status === 'success' && result.data.length > 0) {
-              data = result.data;
-            } else {
-              data = generateData(timeframe);
-            }
-          } catch (e) {
-            data = generateData(timeframe);
-          }
+    const emaPoints = ema(bars, EMA_PERIOD);
+    lastHistoryEmaRef.current = emaPoints.length ? emaPoints[emaPoints.length - 1].value : null;
+    const emaSeries = chart.addLineSeries({
+      color: '#F0A500',
+      lineWidth: 1,
+      visible: showIndicators,
+      title: `EMA ${EMA_PERIOD}`,
+      priceLineVisible: false,
+      lastValueVisible: false,
+    });
+    emaSeries.setData(emaPoints);
+    emaSeriesRef.current = emaSeries;
 
-          if (chartType === 'CANDLE') {
-            const candleSeries = chartRef.current.addCandlestickSeries({
-              upColor: '#00C853',
-              downColor: '#FF3D3D',
-              borderVisible: false,
-              wickUpColor: '#00C853',
-              wickDownColor: '#FF3D3D',
-            });
-            candleSeries.setData(data as any);
-            seriesRef.current = candleSeries;
-          } else {
-            const lineSeries = chartRef.current.addLineSeries({
-              color: '#00C853',
-              lineWidth: 2,
-            });
-            lineSeries.setData(data.map(d => ({ time: d.time, value: d.close })));
-            seriesRef.current = lineSeries;
-          }
+    chart.timeScale().fitContent();
+    renderPositionLines();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartType, candles, isDaily]);
 
-          const emaSeries = chartRef.current.addLineSeries({ 
-            color: '#F0A500', 
-            lineWidth: 1, 
-            visible: showIndicators 
-          });
-          const emaData = data.map(d => ({ time: d.time, value: (d.high + d.low + d.close) / 3 }));
-          emaSeries.setData(emaData);
-          emaSeriesRef.current = emaSeries;
+  // Apply / move today's bar as the delayed quote refreshes, without rebuilding the series.
+  useEffect(() => {
+    if (!todayBar || !seriesRef.current) return;
+    // lightweight-charts rewrites `time` in the object it is given, so always pass a copy.
+    if (chartType === 'CANDLE') {
+      (seriesRef.current as ISeriesApi<'Candlestick'>).update({ ...todayBar });
+    } else {
+      (seriesRef.current as ISeriesApi<'Line'>).update({ time: todayBar.time, value: todayBar.close });
+    }
+    const prevEma = lastHistoryEmaRef.current;
+    if (prevEma != null && emaSeriesRef.current) {
+      const k = 2 / (EMA_PERIOD + 1);
+      emaSeriesRef.current.update({ time: todayBar.time, value: todayBar.close * k + prevEma * (1 - k) });
+    }
+  }, [todayBar, chartType, candles]);
 
-          chartRef.current.timeScale().fitContent();
-          renderPositionLines();
-      } catch (err) {
-          console.error("Chart Update Error:", err);
-      }
-    };
+  useEffect(() => {
+    emaSeriesRef.current?.applyOptions({ visible: showIndicators });
+  }, [showIndicators]);
 
-    fetchData();
-  }, [chartType, timeframe, symbol, chartRef.current]);
+  const chartMessage = !isDaily
+    ? INTRADAY_UNAVAILABLE
+    : history.isPending
+      ? `Loading NSE daily history for ${symbol}…`
+      : history.isError
+        ? history.error instanceof NseHttpError && history.error.status === 404
+          ? `No NSE data for ${symbol}.`
+          : `NSE data unavailable: ${(history.error as Error).message}`
+        : candles && candles.length === 0
+          ? `No NSE data for ${symbol}.`
+          : null;
 
   // Subscription Logic
   useEffect(() => {
@@ -206,23 +244,6 @@ const MainChart = (props: MainChartProps) => {
       }
     };
   }, [symbol, socket]);
-
-  // Real-time Update Logic
-  useEffect(() => {
-    if (marketUpdate && marketUpdate.symbol === symbol && seriesRef.current) {
-      try {
-        seriesRef.current.update({
-          time: marketUpdate.time as any,
-          close: marketUpdate.price,
-          open: marketUpdate.price, 
-          high: marketUpdate.price,
-          low: marketUpdate.price
-        } as any);
-      } catch (e) {
-        // ignore tick if time is invalid (e.g. before start)
-      }
-    }
-  }, [marketUpdate]);
 
   const [draggingLine, setDraggingLine] = useState<string | null>(null);
 
@@ -286,7 +307,6 @@ const MainChart = (props: MainChartProps) => {
     }
 
     // Update visual line immediately for smoothness
-    const lineIndex = draggingLine === 'SL' ? 1 : 2; 
     // In planned mode, indices are 0 (Entry), 1 (SL), 2 (Target)
     // For active positions, we need to skip the planned lines if they exist
     const activeOffset = plannedOrder ? 3 : 0;
@@ -457,17 +477,26 @@ const MainChart = (props: MainChartProps) => {
                 className="font-bold text-text-primary text-sm tracking-tight cursor-pointer hover:text-accent-amber"
               >{symbol}</span>
             )}
-            <span className="text-[9px] text-accent-amber font-bold border border-accent-amber/30 px-1 rounded">LIVE</span>
+            <span
+              className="text-[9px] text-accent-amber font-bold border border-accent-amber/30 px-1 rounded whitespace-nowrap"
+              title="Daily candles from NSE Bhavcopy (end of day, not adjusted for splits/bonuses). Today's bar from NSE's delayed live quote. Not for trading decisions."
+            >NSE · DELAYED</span>
           </div>
           <div className="w-px h-4 bg-border-dark"></div>
           <div className="flex space-x-0.5">
-            {['1m','5m','15m','30m','1H','1D'].map(tf => (
-              <button key={tf} onClick={() => setTimeframe(tf)}
-                className={clsx("w-7 py-1 text-[9px] rounded hover:bg-primary-bg transition-colors font-bold uppercase",
-                  timeframe === tf ? "text-accent-amber bg-primary-bg" : "text-text-muted"
-                )}
-              >{tf}</button>
-            ))}
+            {['1m','5m','15m','30m','1H','1D'].map(tf => {
+              const available = tf === '1D';
+              return (
+                <button key={tf} onClick={() => available && setTimeframe(tf)}
+                  disabled={!available}
+                  title={available ? 'Daily candles (NSE)' : INTRADAY_UNAVAILABLE}
+                  className={clsx("w-7 py-1 text-[9px] rounded transition-colors font-bold uppercase",
+                    !available ? "text-text-muted/40 cursor-not-allowed" :
+                    timeframe === tf ? "text-accent-amber bg-primary-bg" : "text-text-muted hover:bg-primary-bg"
+                  )}
+                >{tf}</button>
+              );
+            })}
           </div>
         </div>
         <div className="flex items-center space-x-2 text-text-muted opacity-40 group-hover:opacity-100 transition-opacity">
@@ -656,14 +685,22 @@ const MainChart = (props: MainChartProps) => {
                >CANCEL PLAN</button>
             </div>
           )}
-          <div className="absolute top-2 left-2 z-10 pointer-events-none bg-primary-bg/60 p-1.5 rounded border border-border-dark/50">
-             <div className="text-[9px] font-number text-text-primary flex space-x-2">
-               <span>O:<span className="text-gain-green">2940.1</span></span>
-               <span>H:<span className="text-gain-green">2955.5</span></span>
-               <span>L:<span className="text-loss-red">2930.0</span></span>
-               <span>C:<span className="text-gain-green">2945.2</span></span>
-             </div>
-          </div>
+          {lastBar && !chartMessage && (
+            <div className="absolute top-2 left-2 z-10 pointer-events-none bg-primary-bg/60 p-1.5 rounded border border-border-dark/50">
+              <div className="text-[9px] font-number text-text-primary flex space-x-2">
+                <span className="text-text-muted">{lastBar.time}{todayBar ? ' (live)' : ''}</span>
+                <span>O:<span className="text-text-secondary">{fmtPrice(lastBar.open)}</span></span>
+                <span>H:<span className="text-gain-green">{fmtPrice(lastBar.high)}</span></span>
+                <span>L:<span className="text-loss-red">{fmtPrice(lastBar.low)}</span></span>
+                <span>C:<span className={lastBar.close >= lastBar.open ? 'text-gain-green' : 'text-loss-red'}>{fmtPrice(lastBar.close)}</span></span>
+              </div>
+            </div>
+          )}
+          {chartMessage && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none">
+              <span className="text-[11px] text-text-muted text-center max-w-xs">{chartMessage}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

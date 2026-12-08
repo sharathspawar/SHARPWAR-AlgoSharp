@@ -1,40 +1,20 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import clsx from 'clsx';
 import { Search, ChevronDown, Plus, MoreHorizontal, Check } from 'lucide-react';
 import { useTerminalStore } from '../store/useTerminalStore';
+import { fmtAsOf, fmtPct, fmtPrice, latestAsOf, useNseQuotes } from '../lib/nse';
 
-const WATCHLISTS = {
-  'NIFTY 50': [
-    { symbol: 'RELIANCE', ltp: '2945.20', change: '+1.2%', up: true, vol: 85, high52: 3000, low52: 2200, current: 2945 },
-    { symbol: 'HDFCBANK', ltp: '1440.50', change: '-0.8%', up: false, vol: 60, high52: 1750, low52: 1360, current: 1440 },
-    { symbol: 'INFY', ltp: '1620.10', change: '+0.5%', up: true, vol: 40, high52: 1730, low52: 1215, current: 1620 },
-    { symbol: 'TCS', ltp: '4120.00', change: '+1.5%', up: true, vol: 70, high52: 4250, low52: 3100, current: 4120 },
-    { symbol: 'SBIN', ltp: '765.40', change: '-1.1%', up: false, vol: 90, high52: 775, low52: 500, current: 765 },
-  ],
-  'BANK NIFTY': [
-    { symbol: 'HDFCBANK', ltp: '1440.50', change: '-0.8%', up: false, vol: 60, high52: 1750, low52: 1360, current: 1440 },
-    { symbol: 'ICICIBANK', ltp: '1085.30', change: '+0.2%', up: true, vol: 55, high52: 1100, low52: 890, current: 1085 },
-    { symbol: 'AXISBANK', ltp: '1040.20', change: '+0.8%', up: true, vol: 50, high52: 1150, low52: 850, current: 1040 },
-    { symbol: 'KOTAKBANK', ltp: '1755.90', change: '-1.5%', up: false, vol: 65, high52: 2060, low52: 1690, current: 1755 },
-    { symbol: 'FEDERALBNK', ltp: '152.30', change: '+0.4%', up: true, vol: 45, high52: 160, low52: 120, current: 152 },
-  ],
-  'IT SECTOR': [
-    { symbol: 'TCS', ltp: '4120.00', change: '+1.5%', up: true, vol: 70, high52: 4250, low52: 3100, current: 4120 },
-    { symbol: 'INFY', ltp: '1620.10', change: '+0.5%', up: true, vol: 40, high52: 1730, low52: 1215, current: 1620 },
-    { symbol: 'WIPRO', ltp: '485.40', change: '-0.2%', up: false, vol: 30, high52: 540, low52: 375, current: 485 },
-    { symbol: 'HCLTECH', ltp: '1445.00', change: '+1.1%', up: true, vol: 55, high52: 1550, low52: 1100, current: 1445 },
-    { symbol: 'TECHM', ltp: '1280.00', change: '-0.5%', up: false, vol: 40, high52: 1400, low52: 1050, current: 1280 },
-  ],
-  'MY FAVORITES': [
-    { symbol: 'ATHERENERG', ltp: '934.85', change: '+2.4%', up: true, vol: 90, high52: 950, low52: 300, current: 934 },
-    { symbol: 'SUZLON', ltp: '42.50', change: '+4.9%', up: true, vol: 95, high52: 50, low52: 8, current: 42 },
-    { symbol: 'BEL', ltp: '215.40', change: '+1.8%', up: true, vol: 80, high52: 230, low52: 90, current: 215 },
-  ]
+// Symbol lists only: prices come live (delayed) from NSE via /api/v1/nse/quotes.
+const WATCHLISTS: Record<string, string[]> = {
+  'NIFTY 50': ['RELIANCE', 'HDFCBANK', 'INFY', 'TCS', 'SBIN'],
+  'BANK NIFTY': ['HDFCBANK', 'ICICIBANK', 'AXISBANK', 'KOTAKBANK', 'FEDERALBNK'],
+  'IT SECTOR': ['TCS', 'INFY', 'WIPRO', 'HCLTECH', 'TECHM'],
+  'MY FAVORITES': ['ATHERENERG', 'SUZLON', 'BEL'],
 };
 
-const RangeBar52w = ({ low, high, current }: { low: number, high: number, current: number }) => {
-  const range = high - low;
-  const position = ((current - low) / range) * 100;
+const RangeBar52w = ({ low, high, current }: { low: number | null, high: number | null, current: number }) => {
+  if (low == null || high == null || high <= low) return <div className="w-16 h-1 flex-shrink-0" />;
+  const position = ((current - low) / (high - low)) * 100;
   
   return (
     <div className="w-16 h-1 bg-primary-bg relative rounded overflow-hidden flex-shrink-0">
@@ -54,7 +34,10 @@ const Watchlist = () => {
   
   const { focusedIndex, updateSymbolAtIndex, selectedSymbols } = useTerminalStore();
 
-  const currentList = WATCHLISTS[activeWatchlist as keyof typeof WATCHLISTS] || [];
+  const symbols = WATCHLISTS[activeWatchlist] ?? [];
+  const { data, isPending, isError } = useNseQuotes(symbols);
+  const quoteBySymbol = new Map((data?.quotes ?? []).map(q => [q.symbol, q]));
+  const asOf = fmtAsOf(latestAsOf(data?.quotes ?? []));
 
   return (
     <div className="flex flex-col h-full relative">
@@ -115,6 +98,13 @@ const Watchlist = () => {
         </div>
       </div>
 
+      {/* Data status */}
+      <div className="px-3 py-1 border-b border-border-dark text-[9px] uppercase tracking-wide text-text-muted font-bold flex justify-between" title="NSE public feed, delayed 1-5 minutes. Not for trading decisions.">
+        <span>NSE · delayed{asOf ? ` · ${asOf}` : ''}</span>
+        {isPending && <span>Loading…</span>}
+        {isError && <span className="text-loss-red normal-case">{data ? 'refresh failed' : 'NSE data unavailable'}</span>}
+      </div>
+
       {/* List Header */}
       <div className="grid grid-cols-[3fr_2fr_2fr_1fr] gap-2 px-3 py-2 border-b border-border-dark text-[10px] uppercase text-text-muted font-bold">
         <span>Symbol</span>
@@ -125,12 +115,15 @@ const Watchlist = () => {
 
       {/* List Body */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-border-dark">
-        {currentList.filter(i => i.symbol.toLowerCase().includes(filter.toLowerCase())).map((item) => {
-          const isActive = selectedSymbols.includes(item.symbol);
+        {symbols.filter(sym => sym.toLowerCase().includes(filter.toLowerCase())).map((sym) => {
+          const isActive = selectedSymbols.includes(sym);
+          const q = quoteBySymbol.get(sym);
+          const missing = data?.errors[sym];
+          const up = (q?.pct_change ?? 0) >= 0;
           return (
             <div 
-              key={item.symbol} 
-              onClick={() => updateSymbolAtIndex(focusedIndex, item.symbol)}
+              key={sym} 
+              onClick={() => updateSymbolAtIndex(focusedIndex, sym)}
               className={clsx(
                 "grid grid-cols-[3fr_2fr_2fr_1fr] gap-2 px-3 py-2 border-b border-border-dark hover:bg-elevated-bg cursor-pointer transition-colors items-center group",
                 isActive && "bg-accent-amber/5"
@@ -141,32 +134,26 @@ const Watchlist = () => {
                   "font-bold text-xs transition-colors",
                   isActive ? "text-accent-amber" : "text-text-primary group-hover:text-accent-amber"
                 )}>
-                  {item.symbol}
+                  {sym}
                 </span>
-                {/* Volume Bar Mock */}
-                <div className="w-10 h-0.5 bg-primary-bg mt-1 rounded overflow-hidden flex">
-                  <div 
-                    className={clsx("h-full", item.up ? "bg-gain-green" : "bg-loss-red")} 
-                    style={{ width: `${item.vol}%`, opacity: 0.6 }}
-                  />
-                </div>
+                {missing && <span className="text-[9px] text-loss-red">{missing}</span>}
               </div>
               
               <div className="text-right flex flex-col justify-center">
-                <span className="font-number text-xs font-bold text-text-primary">{item.ltp}</span>
+                <span className="font-number text-xs font-bold text-text-primary">{fmtPrice(q?.ltp)}</span>
               </div>
 
               <div className="text-right flex flex-col justify-center">
                 <span className={clsx(
-                  "font-number text-xs font-bold bg-opacity-10 px-1 py-0.5 rounded ml-auto",
-                  item.up ? "text-gain-green bg-gain-green" : "text-loss-red bg-loss-red"
+                  "font-number text-xs font-bold px-1 py-0.5 rounded ml-auto",
+                  !q ? "text-text-muted" : up ? "text-gain-green bg-gain-green/10" : "text-loss-red bg-loss-red/10"
                 )}>
-                  {item.change}
+                  {fmtPct(q?.pct_change)}
                 </span>
               </div>
 
-              <div className="flex items-center justify-end">
-                <RangeBar52w low={item.low52} high={item.high52} current={item.current} />
+              <div className="flex items-center justify-end" title={q ? `52W ${fmtPrice(q.low_52w)} – ${fmtPrice(q.high_52w)}` : undefined}>
+                {q && <RangeBar52w low={q.low_52w} high={q.high_52w} current={q.ltp} />}
               </div>
             </div>
           );
