@@ -18,6 +18,11 @@ class DevState:
         self.kite_access_token: Optional[str] = None
         self.kite_api_key: Optional[str] = None
 
+        # Set by the kill switch; new orders and new monitored trades are refused until resumed.
+        self.trading_halted: bool = False
+        self.halt_reason: Optional[str] = None
+        self.last_kill_report: Optional[Dict] = None
+
         # Angel SmartAPI — data feed credentials
         self.angel_authenticated: bool = False
         self.angel_client_code: Optional[str] = None
