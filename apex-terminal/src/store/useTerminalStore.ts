@@ -48,6 +48,7 @@ interface TerminalState {
   selectedSymbols: string[];
   focusedIndex: number;
   maximizedIndex: number | null;
+  orderQty: number; // shared by the order ticket and the chart's order planner
   
   // Actions
   setConnection: (status: boolean) => void;
@@ -59,6 +60,7 @@ interface TerminalState {
   updateSymbolAtIndex: (index: number, symbol: string) => void;
   setFocusedIndex: (index: number) => void;
   setMaximizedIndex: (index: number | null) => void;
+  setOrderQty: (qty: number) => void;
   updateMarketData: (data: any) => void;
   updatePortfolio: (data: any) => void;
   addLog: (log: string) => void;
@@ -83,6 +85,7 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   selectedSymbols: ['RELIANCE', 'NIFTY 50', 'HDFCBANK', 'INFY'],
   focusedIndex: 0,
   maximizedIndex: null,
+  orderQty: 1,
 
   setConnection: (status) => set({ isConnected: status }),
   setSocket: (socket) => set({ socket }),
@@ -97,6 +100,7 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   }),
   setFocusedIndex: (focusedIndex) => set({ focusedIndex }),
   setMaximizedIndex: (maximizedIndex) => set({ maximizedIndex }),
+  setOrderQty: (orderQty) => set({ orderQty }),
   
   updateMarketData: () => set({ heartbeat: Date.now() }),
 

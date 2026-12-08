@@ -5,6 +5,7 @@ import { Maximize2, Settings, Crosshair, TrendingUp, BarChart2, Layers, Camera, 
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
 import { NseHttpError, fmtPrice, useNseHistory, useNseQuote } from '../lib/nse';
+import { placeOrder } from '../lib/orders';
 import type { NseQuote } from '../lib/nse';
 
 const EMA_PERIOD = 20;
@@ -67,9 +68,10 @@ const MainChart = (props: MainChartProps) => {
   // Sync internal symbol state with prop
   useEffect(() => {
     setSymbol(initialSymbol);
+    setPlannedOrder(null); // a plan drawn for one symbol must never be sent for another
   }, [initialSymbol]);
 
-  const { positions, socket, maximizedIndex, setMaximizedIndex } = useTerminalStore();
+  const { positions, socket, maximizedIndex, setMaximizedIndex, orderQty } = useTerminalStore();
   const [timeframe, setTimeframe] = useState('1D');
   const [showIndicators, setShowIndicators] = useState(false);
   const [chartType, setChartType] = useState<'CANDLE' | 'LINE'>('CANDLE');
@@ -598,15 +600,9 @@ const MainChart = (props: MainChartProps) => {
           <button onClick={() => setSelectedTool('LINE')} className={clsx("p-1.5 rounded", selectedTool === 'LINE' && "text-accent-amber")}><TrendingUp size={14} /></button>
           <button 
             onClick={() => {
-              // Instant Drop at Current Price
-              if (seriesRef.current) {
-                // Get the last close price or middle of the screen
-                const data = (seriesRef.current as any).data();
-                let lastPrice = 2945; // Fallback
-                if (data && data.length > 0) {
-                  lastPrice = data[data.length - 1].close || data[data.length - 1].value;
-                }
-                
+              // Instant drop at the last price; with no price data there is nothing to plan against.
+              const lastPrice = lastBar?.close;
+              if (lastPrice != null) {
                 setPlannedOrder({
                   entry: lastPrice,
                   sl: lastPrice * 0.995,
@@ -656,28 +652,30 @@ const MainChart = (props: MainChartProps) => {
             <div className="absolute top-4 right-4 z-20 flex flex-col space-y-2 animate-in fade-in zoom-in duration-200">
                <button 
                 onClick={async () => {
-                  try {
-                    const response = await fetch('http://localhost:8000/order/place', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        symbol,
-                        qty: 100,
-                        direction: 'BUY',
-                        price: plannedOrder.entry
-                      })
-                    });
-                    const result = await response.json();
-                    alert(`Order Placed: ${result.order_id}`);
+                  // Long if the stop is below entry, short if above. Prices from the chart are rounded to paise.
+                  const r2 = (v: number) => Math.round(v * 100) / 100;
+                  const result = await placeOrder({
+                    symbol,
+                    side: plannedOrder.sl < plannedOrder.entry ? 'BUY' : 'SELL',
+                    qty: orderQty,
+                    type: 'LIMIT',
+                    product: 'MIS',
+                    price: r2(plannedOrder.entry),
+                    sl: r2(plannedOrder.sl),
+                    target: r2(plannedOrder.target),
+                  });
+                  if (result.ok) {
+                    alert(`Order placed: ${result.orderId}`);
                     setPlannedOrder(null);
-                  } catch (e) {
-                    alert('Failed to place visual order');
+                  } else if (!result.cancelled) {
+                    alert(`Order not sent: ${result.message}`);
                   }
                 }}
+                title={`${plannedOrder.sl < plannedOrder.entry ? 'BUY' : 'SELL'} ${orderQty} ${symbol} @ ${fmtPrice(plannedOrder.entry)} (qty from the order ticket)`}
                 className="bg-accent-amber text-black font-bold text-[10px] px-4 py-2 rounded shadow-lg hover:bg-amber-500 transition-all flex items-center space-x-2"
                >
                  <ArrowUpCircle size={14} />
-                 <span>EXECUTE TRADE</span>
+                 <span>{plannedOrder.sl < plannedOrder.entry ? 'BUY' : 'SELL'} {orderQty} · EXECUTE</span>
                </button>
                <button 
                 onClick={() => setPlannedOrder(null)}
