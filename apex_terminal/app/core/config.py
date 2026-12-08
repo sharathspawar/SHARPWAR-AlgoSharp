@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     NSE_MCP_CM_MARKET_URL: str = os.getenv("NSE_MCP_CM_MARKET_URL", "https://mcp.nseindia.in/cmmkt/mcp")
     NSE_MCP_BHAVCOPY_URL: str = os.getenv("NSE_MCP_BHAVCOPY_URL", "https://mcp.nseindia.in/bhavcopy/cm/mcp")
 
+    # Angel One SmartAPI: market data only (orders stay on Kite). Put these in
+    # apex_terminal/.env (git-ignored). With all four set, the backend logs in at
+    # startup and again every morning. ANGEL_MPIN is the 4-digit login PIN;
+    # ANGEL_TOTP_SECRET is the text key shown once when TOTP is enabled.
+    ANGEL_API_KEY: Optional[str] = None
+    ANGEL_CLIENT_CODE: Optional[str] = None
+    ANGEL_MPIN: Optional[str] = None
+    ANGEL_TOTP_SECRET: Optional[str] = None
+    ANGEL_RELOGIN_IST: str = "08:00"  # daily session refresh time (sessions expire overnight)
+
     # Browser origins allowed to call the API (comma separated). Others get 403 on
     # state-changing requests and WebSocket handshakes; see app/core/origin_guard.py.
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
@@ -39,5 +49,7 @@ class Settings(BaseSettings):
 
     class Config:
         case_sensitive = True
+        env_file = ".env"   # apex_terminal/.env when run from apex_terminal/
+        extra = "ignore"    # unrelated keys in .env are not an error
 
 settings = Settings()
