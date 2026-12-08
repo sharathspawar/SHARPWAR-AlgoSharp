@@ -290,3 +290,29 @@ async def test_backtest_blocks_entries_on_event_days_without_phantom_position():
     s = Scripted({0: "BUY", 2: "EXIT_LONG"})
     out = await BacktestEngine(s, cfg(), event_calendar=cal).run(bars([(100,) * 4] * 4), SYM)
     assert out.trades == [] and out.metrics["entries_blocked_by_events"] == 1 and "REJECTED" in s.updates
+
+
+async def test_trade_frequency_controls(monkeypatch):
+    from app.services.strategy import algosharp_core as core
+    daily, intraday = synthetic_market()
+    seen = []
+
+    def scored(**kw):
+        seen.append(kw["score_threshold"])
+        p = kw["df_intraday"]["close"].iloc[-1]
+        return dict(symbol=SYM, signal="BUY", entry=p, target=p * 1.004, stop_loss=p * 0.99,
+                    reason="forced", confidence=80, live_beta=1.0)
+    monkeypatch.setattr(core, "_generate_signal", scored)
+    run = lambda c: run_backtest("algosharp_core", SYM, intraday, cfg(initial_capital=10_000, leverage=5),
+                                 {"capital": 10_000, **c}, daily, daily)
+    base = await run({})
+    one = await run({"max_trades_per_day": 1})
+    far = await run({"min_target_pct": 0.0075})            # target only 0.4% away → every setup skipped
+    assert base.metrics["total_trades"] > one.metrics["total_trades"]
+    by_day = {}
+    for t in one.trades:
+        by_day[t.entry_time.date()] = by_day.get(t.entry_time.date(), 0) + 1
+    assert max(by_day.values()) == 1
+    assert far.metrics["total_trades"] == 0
+    await run({"score_threshold": 95})
+    assert 95 in seen and 60 in seen

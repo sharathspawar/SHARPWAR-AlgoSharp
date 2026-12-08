@@ -80,6 +80,7 @@ def _generate_signal(
     df_nifty: Optional[pd.DataFrame],
     vix_level: float,
     usdinr: float,
+    score_threshold: float = SIGNAL_SCORE_THRESHOLD,
 ) -> dict:
     """
     3-layer signal scorer. Returns a dict with signal, entry, target,
@@ -216,14 +217,14 @@ def _generate_signal(
         short_score += 15; short_reasons.append(f"relative weakness {round(pct_chg*100, 1)}%")
 
     # ── Resolve ───────────────────────────────────────────────────────────
-    if score >= SIGNAL_SCORE_THRESHOLD and score > short_score:
+    if score >= score_threshold and score > short_score:
         sl     = round(current_price - (atr_val * 1.5), 2)
         target = round(current_price + (atr_val * 1.5 * RISK_REWARD_RATIO * vix_mult), 2)
         result.update(signal="BUY", entry=current_price, target=target,
                       stop_loss=sl, reason=" | ".join(reasons),
                       confidence=score, live_beta=live_beta)
 
-    elif short_score >= SIGNAL_SCORE_THRESHOLD and short_score > score:
+    elif short_score >= score_threshold and short_score > score:
         sl     = round(current_price + (atr_val * 1.5), 2)
         target = round(current_price - (atr_val * 1.5 * RISK_REWARD_RATIO * vix_mult), 2)
         result.update(signal="SHORT", entry=current_price, target=target,
@@ -268,6 +269,16 @@ class AlgoSharpCore(StrategyBase):
         self._position: Optional[dict] = None
 
         self._last_signal_time: Optional[datetime] = None
+
+        # Trade-frequency controls. Defaults reproduce the original behaviour.
+        #   score_threshold    minimum setup score (SIGNAL_SCORE_THRESHOLD = 60)
+        #   max_trades_per_day entries per symbol per day (None = unlimited)
+        #   min_target_pct     skip setups whose target is closer than this fraction of price
+        self.score_threshold = float(config.get("score_threshold", SIGNAL_SCORE_THRESHOLD))
+        self.max_trades_per_day = config.get("max_trades_per_day")
+        self.min_target_pct = float(config.get("min_target_pct", 0.0))
+        self._trade_day = None
+        self._trades_today = 0
 
         # Time source: wall clock live; the backtester injects a simulated clock.
         self.clock = config.get("clock") or WallClock()
@@ -383,10 +394,22 @@ class AlgoSharpCore(StrategyBase):
             df_nifty  = self.nifty_df if not self.nifty_df.empty else None,
             vix_level = self.config.get("vix_level", 18.0),
             usdinr    = self.config.get("usdinr", 96.0),
+            score_threshold = self.score_threshold,
         )
 
         if sig["signal"] == "NONE":
             return None
+
+        # Trade-frequency controls (all off by default = original behaviour).
+        if self.min_target_pct > 0 and sig["entry"]:
+            move = abs(float(sig["target"]) - float(sig["entry"])) / float(sig["entry"])
+            if move < self.min_target_pct:
+                return None
+        if self.max_trades_per_day is not None:
+            if self._trade_day != now.date():
+                self._trade_day, self._trades_today = now.date(), 0
+            if self._trades_today >= self.max_trades_per_day:
+                return None
 
         entry = Decimal(str(sig["entry"]))
         sl    = Decimal(str(sig["stop_loss"]))
@@ -398,6 +421,8 @@ class AlgoSharpCore(StrategyBase):
             return None
 
         self._last_signal_time = now
+        if self.max_trades_per_day is not None:
+            self._trades_today += 1
         action = "BUY" if sig["signal"] == "BUY" else "SELL"
 
         # Store pending position metadata so on_tick can monitor it

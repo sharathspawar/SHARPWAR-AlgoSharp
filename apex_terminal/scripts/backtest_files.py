@@ -44,6 +44,7 @@ async def main() -> None:
     ap.add_argument("--events", choices=["none", "macro", "results", "both"], default="none",
                     help="block new entries on scheduled event days (app/services/events/calendar.py)")
     ap.add_argument("--results-path", help="JSON {SYMBOL: [iso datetimes]} of company results dates")
+    ap.add_argument("--strategy-config", default="{}", help='JSON, e.g. {"score_threshold": 80}')
     ap.add_argument("--out")
     args = ap.parse_args()
 
@@ -63,7 +64,7 @@ async def main() -> None:
     for s in symbols:
         bars = read(d / f"{s}_{args.interval}.csv")
         daily = read(d / f"{s}_1d.csv")
-        out = await run_backtest(args.strategy, s, bars, cfg, {"capital": args.capital}, daily, nifty, calendar)
+        out = await run_backtest(args.strategy, s, bars, cfg, {"capital": args.capital, **json.loads(args.strategy_config)}, daily, nifty, calendar)
         per_symbol[s] = out.metrics
         all_trades += trades_as_dicts(out.trades)
         curves[s] = out.equity_curve
@@ -85,6 +86,7 @@ async def main() -> None:
         "period": [str(min(c.index.min() for c in curves.values())), str(max(c.index.max() for c in curves.values()))],
         "capital_per_symbol": args.capital, "leverage": args.leverage, "slippage_bps": args.slippage_bps,
         "events": args.events,
+        "strategy_config": json.loads(args.strategy_config),
         "entries_blocked_by_events": sum(m.get("entries_blocked_by_events", 0) for m in per_symbol.values()),
         "trades": len(all_trades),
         "longs": sum(t["direction"] == "LONG" for t in all_trades),
