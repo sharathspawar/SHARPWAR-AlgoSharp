@@ -27,12 +27,15 @@ def volume_trend(df, periods=5):
 def buy_sell_pressure(quote: dict) -> float:
     """
     Live buy/sell depth ratio from a Kite quote dict.
-    Returns: ratio > 1 = buy pressure, < 1 = sell pressure
+    Returns: ratio > 1 = buy pressure, < 1 = sell pressure.
+    Returns 1.0 (neutral) when depth is unknown: either side missing or zero. The Angel feed
+    runs in LTP mode, which carries no depth, and this used to return inf there. That gave
+    every BUY setup a free "+5 buy pressure" and blocked the matching sell-pressure points.
     """
-    buy_qty  = quote.get("buy_quantity", 0)
-    sell_qty = quote.get("sell_quantity", 1)
-    if sell_qty == 0:
-        return float("inf")
+    buy_qty  = quote.get("buy_quantity") or 0
+    sell_qty = quote.get("sell_quantity") or 0
+    if buy_qty <= 0 or sell_qty <= 0:
+        return 1.0
     return round(buy_qty / sell_qty, 2)
 
 

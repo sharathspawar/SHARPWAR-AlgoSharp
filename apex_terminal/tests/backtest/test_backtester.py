@@ -248,3 +248,11 @@ async def test_stagnation_exit_waits_30_minutes():
     assert stagnant, "expected stagnation exits"
     for t in stagnant:
         assert (t.exit_time - t.entry_time).total_seconds() >= 25 * 60   # 30 min from the signal; fill is 1 bar later
+
+
+def test_unknown_depth_is_neutral_not_infinite_buy_pressure():
+    from app.services.analysis.volume import buy_sell_pressure
+    assert buy_sell_pressure({}) == 1.0
+    assert buy_sell_pressure({"buy_quantity": 0, "sell_quantity": 0}) == 1.0   # Angel LTP mode
+    assert buy_sell_pressure({"buy_quantity": 500, "sell_quantity": 0}) == 1.0
+    assert buy_sell_pressure({"buy_quantity": 300, "sell_quantity": 100}) == 3.0
