@@ -128,93 +128,99 @@ def _generate_signal(
     sector   = SECTOR_MAP.get(symbol, "")
     vix_mult = 1.2 if vix_level >= VIX_HIGH_THRESHOLD else 1.0
 
+    # Per-ingredient points, recorded for research (docs/experiments); not used for decisions.
+    buy_parts: Dict[str, int] = {}
+    short_parts: Dict[str, int] = {}
+
     # ── BUY scoring ───────────────────────────────────────────────────────
     score   = 0
     reasons = []
 
     if patterns["intraday_trend"] == "bullish":
-        score += 20; reasons.append("intraday uptrend")
+        score += 20; reasons.append("intraday uptrend"); buy_parts['trend'] = 20
 
     if nearest_demand and abs(current_price - nearest_demand["high"]) / current_price < 0.01:
-        score += 25; reasons.append(f"near demand zone ₹{nearest_demand['low']}-{nearest_demand['high']}")
+        score += 25; reasons.append(f"near demand zone ₹{nearest_demand['low']}-{nearest_demand['high']}"); buy_parts['demand_zone'] = 25
 
     if ema9 > ema21:
-        score += 10; reasons.append("EMA9 > EMA21")
+        score += 10; reasons.append("EMA9 > EMA21"); buy_parts['ema_cross'] = 10
 
     if current_price > vwap_val:
-        score += 10; reasons.append("above VWAP")
+        score += 10; reasons.append("above VWAP"); buy_parts['vwap'] = 10
 
     if 40 < rsi_val < 65:
-        score += 10; reasons.append(f"RSI {round(rsi_val, 1)} healthy")
+        score += 10; reasons.append(f"RSI {round(rsi_val, 1)} healthy"); buy_parts['rsi_mid'] = 10
 
     if macd_hist > 0:
-        score += 10; reasons.append("MACD positive")
+        score += 10; reasons.append("MACD positive"); buy_parts['macd'] = 10
 
     if vol_confirmed:
-        score += 10; reasons.append("volume confirmed")
+        score += 10; reasons.append("volume confirmed"); buy_parts['volume'] = 10
 
     if bs_ratio > 1.5:
-        score += 5; reasons.append(f"buy pressure {bs_ratio}x")
+        score += 5; reasons.append(f"buy pressure {bs_ratio}x"); buy_parts['depth_pressure'] = 5
 
     if patterns.get("flag") == "bull_flag":
-        score += 10; reasons.append("bull flag pattern")
+        score += 10; reasons.append("bull flag pattern"); buy_parts['flag'] = 10
 
     if pct_chg > 0.01:
-        score += 15; reasons.append(f"relative strength +{round(pct_chg*100, 1)}%")
+        score += 15; reasons.append(f"relative strength +{round(pct_chg*100, 1)}%"); buy_parts['pct_chg_1pct'] = 15
 
     # Dual-list signal (NSE lesson): vol leader AND gainer = highest conviction
     if pct_chg > 0.015 and vol_confirmed:
-        score += 20; reasons.append("dual-list: vol leader + gainer")
+        score += 20; reasons.append("dual-list: vol leader + gainer"); buy_parts['dual_list'] = 20
 
     if sector == "IT" and usdinr >= USDINR_IT_THRESHOLD:
-        score += 10; reasons.append(f"IT tailwind USDINR={usdinr}")
+        score += 10; reasons.append(f"IT tailwind USDINR={usdinr}"); buy_parts['it_usdinr'] = 10
 
     if vix_level >= VIX_HIGH_THRESHOLD:
-        score += 5; reasons.append(f"VIX={vix_level} elevated")
+        score += 5; reasons.append(f"VIX={vix_level} elevated"); buy_parts['vix'] = 5
 
     if tier == "T1":
-        score += 5; reasons.append("T1 large-cap liquid exit")
+        score += 5; reasons.append("T1 large-cap liquid exit"); buy_parts['tier1'] = 5
 
     if live_atr_pct >= 3.0 and vol_confirmed:
-        score += 10; reasons.append(f"live ATR {round(live_atr_pct, 1)}% with volume")
+        score += 10; reasons.append(f"live ATR {round(live_atr_pct, 1)}% with volume"); buy_parts['atr_volume'] = 10
 
     if live_beta >= 1.8 and patterns["intraday_trend"] == "bullish":
-        score += 8; reasons.append(f"live beta {live_beta} momentum amplifier")
+        score += 8; reasons.append(f"live beta {live_beta} momentum amplifier"); buy_parts['beta_trend'] = 8
 
     # Gap-up without volume = trap (lesson: gap-up dump days)
     if is_gap_up and not vol_confirmed:
-        score -= 30; reasons.append(f"gap-up {round(gap_up_pct*100, 1)}% without volume — risky")
+        score -= 30; reasons.append(f"gap-up {round(gap_up_pct*100, 1)}% without volume — risky"); buy_parts['gapup_novol'] = -30
 
     # ── SHORT scoring ─────────────────────────────────────────────────────
     short_score   = 0
     short_reasons = []
 
     if patterns["intraday_trend"] == "bearish":
-        short_score += 20; short_reasons.append("intraday downtrend")
+        short_score += 20; short_reasons.append("intraday downtrend"); short_parts['trend'] = 20
 
     if nearest_supply and abs(nearest_supply["low"] - current_price) / current_price < 0.01:
-        short_score += 25; short_reasons.append(f"near supply zone ₹{nearest_supply['low']}-{nearest_supply['high']}")
+        short_score += 25; short_reasons.append(f"near supply zone ₹{nearest_supply['low']}-{nearest_supply['high']}"); short_parts['supply_zone'] = 25
 
     if ema9 < ema21:
-        short_score += 10; short_reasons.append("EMA9 < EMA21")
+        short_score += 10; short_reasons.append("EMA9 < EMA21"); short_parts['ema_cross'] = 10
 
     if current_price < vwap_val:
-        short_score += 10; short_reasons.append("below VWAP")
+        short_score += 10; short_reasons.append("below VWAP"); short_parts['vwap'] = 10
 
     if rsi_val > 70:
-        short_score += 15; short_reasons.append(f"RSI overbought {round(rsi_val, 1)}")
+        short_score += 15; short_reasons.append(f"RSI overbought {round(rsi_val, 1)}"); short_parts['rsi_overbought'] = 15
 
     if macd_hist < 0:
-        short_score += 10; short_reasons.append("MACD negative")
+        short_score += 10; short_reasons.append("MACD negative"); short_parts['macd'] = 10
 
     if bs_ratio < 0.7:
-        short_score += 5; short_reasons.append(f"sell pressure {round(1/bs_ratio, 1)}x")
+        short_score += 5; short_reasons.append(f"sell pressure {round(1/bs_ratio, 1)}x"); short_parts['depth_pressure'] = 5
 
     if patterns.get("flag") == "bear_flag":
-        short_score += 10; short_reasons.append("bear flag pattern")
+        short_score += 10; short_reasons.append("bear flag pattern"); short_parts['flag'] = 10
 
     if pct_chg < -0.005:
-        short_score += 15; short_reasons.append(f"relative weakness {round(pct_chg*100, 1)}%")
+        short_score += 15; short_reasons.append(f"relative weakness {round(pct_chg*100, 1)}%"); short_parts['pct_chg_weak'] = 15
+
+    result["components"] = {"buy": buy_parts, "short": short_parts, "buy_score": score, "short_score": short_score}
 
     # ── Resolve ───────────────────────────────────────────────────────────
     if score >= score_threshold and score > short_score:
