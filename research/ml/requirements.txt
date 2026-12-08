@@ -1,0 +1,7 @@
+# Research/training environment only. Keep it separate from apex_terminal's runtime.
+yfinance>=1.8
+pandas>=3.1
+numpy>=2.3
+lightgbm>=4.7
+scipy>=1.16
+pyarrow>=21

@@ -3,7 +3,6 @@ import pytest_asyncio
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from app.db.base_class import Base
-from app.main import app
 from app.api.deps import get_db
 
 # Create a test database URL
@@ -29,6 +28,11 @@ async def db_session():
 
 @pytest_asyncio.fixture
 async def async_client(db_session):
+    # Imported here, not at module level: app.main pulls in smartapi-python, which calls
+    # https://api.ipify.org with no timeout at import time. Tests that don't need the
+    # whole app (e.g. tests/nse) should not hang on that.
+    from app.main import app
+
     async def override_get_db():
         yield db_session
     app.dependency_overrides[get_db] = override_get_db

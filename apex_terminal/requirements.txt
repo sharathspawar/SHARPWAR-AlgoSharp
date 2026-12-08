@@ -1,23 +1,51 @@
+# Web framework
 fastapi>=0.104.0
 uvicorn[standard]>=0.23.2
-sqlalchemy>=2.0.23
+
+# Database
+sqlalchemy[asyncio]>=2.0.23
 asyncpg>=0.28.0
 alembic>=1.12.1
+
+# Validation & settings
 pydantic[email]>=2.4.2
 pydantic-settings>=2.0.3
+
+# Auth
 passlib[bcrypt]>=1.7.4
 python-jose[cryptography]>=3.3.0
 python-multipart>=0.0.6
-pytest>=7.4.3
-pytest-asyncio>=0.21.1
-httpx>=0.25.1
-structlog>=23.2.0
+
+# Data analysis (AlgoSharp signal engine)
+pandas>=2.0.0
+numpy>=1.24.0
+yfinance>=0.2.36
+
+# Real-time infrastructure
 redis>=5.0.1
 websockets>=12.0
 confluent-kafka>=2.3.0
-kiteconnect>=5.0.1
+
+# Logging
+structlog>=23.2.0
+
+# Brokers
+kiteconnect>=5.2.2  # market_protection support (SEBI retail-algo rules)
+NorenRestApiPy>=0.0.22
+smartapi-python>=1.5.5
+websocket-client>=1.6.0  # undeclared dependency of smartapi-python
+pyotp>=2.9.0
+logzero>=1.7.0
+
+# AI Copilot
 google-generativeai>=0.3.0
 openai>=1.3.0
 anthropic>=0.8.0
 g4f>=0.3.0
-NorenRestApiPy>=0.0.25
+
+# HTTP client
+httpx>=0.25.1
+
+# Testing
+pytest>=7.4.3
+pytest-asyncio>=0.21.1

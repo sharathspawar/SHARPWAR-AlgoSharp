@@ -1,23 +1,20 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import clsx from 'clsx';
-import { Search, ChevronDown, Plus, MoreHorizontal } from 'lucide-react';
+import { Search, ChevronDown, Plus, MoreHorizontal, Check } from 'lucide-react';
+import { useTerminalStore } from '../store/useTerminalStore';
+import { fmtAsOf, fmtPct, fmtPrice, latestAsOf, useNseQuotes } from '../lib/nse';
 
-const MOCK_WATCHLIST = [
-  { symbol: 'RELIANCE', ltp: '2945.20', change: '+1.2%', up: true, vol: 85, high52: 3000, low52: 2200, current: 2945 },
-  { symbol: 'HDFCBANK', ltp: '1440.50', change: '-0.8%', up: false, vol: 60, high52: 1750, low52: 1360, current: 1440 },
-  { symbol: 'INFY', ltp: '1620.10', change: '+0.5%', up: true, vol: 40, high52: 1730, low52: 1215, current: 1620 },
-  { symbol: 'TCS', ltp: '4120.00', change: '+1.5%', up: true, vol: 70, high52: 4250, low52: 3100, current: 4120 },
-  { symbol: 'SBIN', ltp: '765.40', change: '-1.1%', up: false, vol: 90, high52: 775, low52: 500, current: 765 },
-  { symbol: 'ICICIBANK', ltp: '1085.30', change: '+0.2%', up: true, vol: 55, high52: 1100, low52: 890, current: 1085 },
-  { symbol: 'ITC', ltp: '425.60', change: '-0.3%', up: false, vol: 80, high52: 499, low52: 399, current: 425 },
-  { symbol: 'L&T', ltp: '3650.00', change: '+2.1%', up: true, vol: 75, high52: 3750, low52: 2100, current: 3650 },
-  { symbol: 'AXISBANK', ltp: '1040.20', change: '+0.8%', up: true, vol: 50, high52: 1150, low52: 850, current: 1040 },
-  { symbol: 'KOTAKBANK', ltp: '1755.90', change: '-1.5%', up: false, vol: 65, high52: 2060, low52: 1690, current: 1755 },
-];
+// Symbol lists only: prices come live (delayed) from NSE via /api/v1/nse/quotes.
+const WATCHLISTS: Record<string, string[]> = {
+  'NIFTY 50': ['RELIANCE', 'HDFCBANK', 'INFY', 'TCS', 'SBIN'],
+  'BANK NIFTY': ['HDFCBANK', 'ICICIBANK', 'AXISBANK', 'KOTAKBANK', 'FEDERALBNK'],
+  'IT SECTOR': ['TCS', 'INFY', 'WIPRO', 'HCLTECH', 'TECHM'],
+  'MY FAVORITES': ['ATHERENERG', 'SUZLON', 'BEL'],
+};
 
-const RangeBar52w = ({ low, high, current }: { low: number, high: number, current: number }) => {
-  const range = high - low;
-  const position = ((current - low) / range) * 100;
+const RangeBar52w = ({ low, high, current }: { low: number | null, high: number | null, current: number }) => {
+  if (low == null || high == null || high <= low) return <div className="w-16 h-1 flex-shrink-0" />;
+  const position = ((current - low) / (high - low)) * 100;
   
   return (
     <div className="w-16 h-1 bg-primary-bg relative rounded overflow-hidden flex-shrink-0">
@@ -32,20 +29,60 @@ const RangeBar52w = ({ low, high, current }: { low: number, high: number, curren
 
 const Watchlist = () => {
   const [filter, setFilter] = useState('');
+  const [activeWatchlist, setActiveWatchlist] = useState('NIFTY 50');
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  
+  const { focusedIndex, updateSymbolAtIndex, selectedSymbols } = useTerminalStore();
+
+  const symbols = WATCHLISTS[activeWatchlist] ?? [];
+  const { data, isPending, isError } = useNseQuotes(symbols);
+  const quoteBySymbol = new Map((data?.quotes ?? []).map(q => [q.symbol, q]));
+  const asOf = fmtAsOf(latestAsOf(data?.quotes ?? []));
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div className="p-3 border-b border-border-dark flex items-center justify-between">
-        <div className="flex items-center space-x-2 cursor-pointer hover:text-white text-text-primary transition-colors">
-          <span className="font-bold text-sm tracking-wide">NIFTY 50</span>
-          <ChevronDown size={14} />
+    <div className="flex flex-col h-full relative">
+      {/* Header with Dropdown */}
+      <div className="p-3 border-b border-border-dark flex items-center justify-between bg-elevated-bg/50">
+        <div 
+          className="flex items-center space-x-2 cursor-pointer text-text-primary hover:text-accent-amber transition-colors group"
+          onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+        >
+          <span className="font-bold text-sm tracking-wide group-hover:drop-shadow-[0_0_5px_rgba(240,165,0,0.3)]">{activeWatchlist}</span>
+          <ChevronDown size={14} className={clsx("transition-transform duration-200", isDropdownOpen && "rotate-180")} />
         </div>
         <div className="flex space-x-2 text-text-muted">
           <Plus size={16} className="cursor-pointer hover:text-white transition-colors" />
           <MoreHorizontal size={16} className="cursor-pointer hover:text-white transition-colors" />
         </div>
       </div>
+
+      {/* Watchlist Dropdown Menu */}
+      {isDropdownOpen && (
+        <>
+          <div 
+            className="fixed inset-0 z-40" 
+            onClick={() => setIsDropdownOpen(false)}
+          />
+          <div className="absolute top-10 left-2 right-2 bg-elevated-bg border border-border-dark rounded-md shadow-2xl z-50 overflow-hidden py-1 animate-in fade-in slide-in-from-top-1 duration-200">
+            {Object.keys(WATCHLISTS).map(name => (
+              <button
+                key={name}
+                onClick={() => {
+                  setActiveWatchlist(name);
+                  setIsDropdownOpen(false);
+                }}
+                className={clsx(
+                  "w-full flex items-center justify-between px-3 py-2 text-xs font-bold transition-colors",
+                  activeWatchlist === name ? "text-accent-amber bg-primary-bg" : "text-text-muted hover:text-text-primary hover:bg-surface-bg"
+                )}
+              >
+                <span>{name}</span>
+                {activeWatchlist === name && <Check size={12} />}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Search */}
       <div className="p-2 border-b border-border-dark bg-primary-bg">
@@ -61,6 +98,13 @@ const Watchlist = () => {
         </div>
       </div>
 
+      {/* Data status */}
+      <div className="px-3 py-1 border-b border-border-dark text-[9px] uppercase tracking-wide text-text-muted font-bold flex justify-between" title="NSE public feed, delayed 1-5 minutes. Not for trading decisions.">
+        <span>NSE · delayed{asOf ? ` · ${asOf}` : ''}</span>
+        {isPending && <span>Loading…</span>}
+        {isError && <span className="text-loss-red normal-case">{data ? 'refresh failed' : 'NSE data unavailable'}</span>}
+      </div>
+
       {/* List Header */}
       <div className="grid grid-cols-[3fr_2fr_2fr_1fr] gap-2 px-3 py-2 border-b border-border-dark text-[10px] uppercase text-text-muted font-bold">
         <span>Symbol</span>
@@ -70,41 +114,50 @@ const Watchlist = () => {
       </div>
 
       {/* List Body */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        {MOCK_WATCHLIST.map((item) => (
-          <div 
-            key={item.symbol} 
-            className="grid grid-cols-[3fr_2fr_2fr_1fr] gap-2 px-3 py-2 border-b border-border-dark hover:bg-elevated-bg cursor-pointer transition-colors items-center group"
-          >
-            <div className="flex flex-col">
-              <span className="font-bold text-xs text-text-primary group-hover:text-accent-amber transition-colors">{item.symbol}</span>
-              {/* Volume Bar Mock */}
-              <div className="w-10 h-0.5 bg-primary-bg mt-1 rounded overflow-hidden flex">
-                <div 
-                  className={clsx("h-full", item.up ? "bg-gain-green" : "bg-loss-red")} 
-                  style={{ width: `${item.vol}%`, opacity: 0.6 }}
-                />
+      <div className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-border-dark">
+        {symbols.filter(sym => sym.toLowerCase().includes(filter.toLowerCase())).map((sym) => {
+          const isActive = selectedSymbols.includes(sym);
+          const q = quoteBySymbol.get(sym);
+          const missing = data?.errors[sym];
+          const up = (q?.pct_change ?? 0) >= 0;
+          return (
+            <div 
+              key={sym} 
+              onClick={() => updateSymbolAtIndex(focusedIndex, sym)}
+              className={clsx(
+                "grid grid-cols-[3fr_2fr_2fr_1fr] gap-2 px-3 py-2 border-b border-border-dark hover:bg-elevated-bg cursor-pointer transition-colors items-center group",
+                isActive && "bg-accent-amber/5"
+              )}
+            >
+              <div className="flex flex-col">
+                <span className={clsx(
+                  "font-bold text-xs transition-colors",
+                  isActive ? "text-accent-amber" : "text-text-primary group-hover:text-accent-amber"
+                )}>
+                  {sym}
+                </span>
+                {missing && <span className="text-[9px] text-loss-red">{missing}</span>}
+              </div>
+              
+              <div className="text-right flex flex-col justify-center">
+                <span className="font-number text-xs font-bold text-text-primary">{fmtPrice(q?.ltp)}</span>
+              </div>
+
+              <div className="text-right flex flex-col justify-center">
+                <span className={clsx(
+                  "font-number text-xs font-bold px-1 py-0.5 rounded ml-auto",
+                  !q ? "text-text-muted" : up ? "text-gain-green bg-gain-green/10" : "text-loss-red bg-loss-red/10"
+                )}>
+                  {fmtPct(q?.pct_change)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-end" title={q ? `52W ${fmtPrice(q.low_52w)} – ${fmtPrice(q.high_52w)}` : undefined}>
+                {q && <RangeBar52w low={q.low_52w} high={q.high_52w} current={q.ltp} />}
               </div>
             </div>
-            
-            <div className="text-right flex flex-col justify-center">
-              <span className="font-number text-xs font-bold text-text-primary">{item.ltp}</span>
-            </div>
-
-            <div className="text-right flex flex-col justify-center">
-              <span className={clsx(
-                "font-number text-xs font-bold bg-opacity-10 px-1 py-0.5 rounded ml-auto",
-                item.up ? "text-gain-green bg-gain-green" : "text-loss-red bg-loss-red"
-              )}>
-                {item.change}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-end">
-              <RangeBar52w low={item.low52} high={item.high52} current={item.current} />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

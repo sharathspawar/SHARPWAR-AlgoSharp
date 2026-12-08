@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import OrderBook from './OrderBook';
 import TimeAndSales from './TimeAndSales';
 import OptionsChain from './OptionsChain';

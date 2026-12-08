@@ -44,7 +44,9 @@ class ZerodhaConnector(BaseBrokerConnector):
                 product=product,
                 order_type=order_type,
                 price=price,
-                tag=order.tag
+                tag=order.tag,
+                # SEBI retail-algo rules (from 1 Apr 2026): Kite rejects MARKET orders without it.
+                market_protection=-1 if order_type == self.kite.ORDER_TYPE_MARKET else None,
             )
             
             logger.info("Zerodha order placed", 

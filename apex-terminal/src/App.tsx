@@ -1,4 +1,6 @@
 import React from 'react';
+import clsx from 'clsx';
+import { Sparkles } from 'lucide-react';
 import TopBar from './components/TopBar';
 import GlobalMarkets from './components/GlobalMarkets';
 import Watchlist from './components/Watchlist';
@@ -11,34 +13,59 @@ import { useTerminalStore } from './store/useTerminalStore';
 import MacroView from './components/MacroView';
 import MarketIntelligence from './components/MarketIntelligence';
 import AICopilot from './components/AICopilot';
+import MFExplorer from './components/MFExplorer';
 
 function App() {
   useWebSocket(); // Initialize backend connection
-  const { activeWorkspace, layoutMode } = useTerminalStore();
+  const { activeWorkspace, layoutMode, selectedSymbols, focusedIndex, setFocusedIndex, maximizedIndex } = useTerminalStore();
   const [isScannerOpen, setIsScannerOpen] = React.useState(false);
 
   const renderNSEWorkspace = () => {
+    const renderChart = (index: number) => (
+      <div 
+        key={index}
+        onClick={() => setFocusedIndex(index)}
+        className={clsx(
+          "relative flex-1 flex flex-col min-w-0 transition-all duration-200",
+          focusedIndex === index ? "ring-1 ring-accent-amber/50 z-10 shadow-[0_0_20px_rgba(240,165,0,0.05)]" : "opacity-90 grayscale-[0.2]"
+        )}
+      >
+        {focusedIndex === index && (
+          <div className="absolute top-0 left-0 w-1 h-full bg-accent-amber z-20" />
+        )}
+        <MainChart symbol={selectedSymbols[index] || 'RELIANCE'} index={index} />
+      </div>
+    );
+
+    if (maximizedIndex !== null) {
+      return (
+        <div className="flex-1 p-0.5 flex flex-col">
+          {renderChart(maximizedIndex)}
+        </div>
+      );
+    }
+
     if (layoutMode === 'SINGLE') {
       return (
-        <div className="flex-1 p-0.5">
-          <MainChart symbol="RELIANCE" />
+        <div className="flex-1 p-0.5 flex flex-col">
+          {renderChart(0)}
         </div>
       );
     }
     if (layoutMode === 'DUAL') {
       return (
         <div className="flex-1 grid grid-cols-2 gap-0.5 p-0.5">
-          <MainChart symbol="RELIANCE" />
-          <MainChart symbol="NIFTY 50" />
+          {renderChart(0)}
+          {renderChart(1)}
         </div>
       );
     }
     return (
       <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5 bg-border-dark/30">
-        <MainChart symbol="RELIANCE" />
-        <MainChart symbol="NIFTY 50" />
-        <MainChart symbol="HDFCBANK" />
-        <MainChart symbol="INFY" />
+        {renderChart(0)}
+        {renderChart(1)}
+        {renderChart(2)}
+        {renderChart(3)}
       </div>
     );
   };
@@ -82,8 +109,8 @@ function App() {
                 </div>
              </div>
              <div className="flex-1 grid grid-cols-2 gap-0.5 p-0.5 bg-border-dark/30">
-                <MainChart symbol="EURUSD" />
-                <MainChart symbol="USDINR" />
+                <MainChart symbol="EURUSD" index={100} />
+                <MainChart symbol="USDINR" index={101} />
              </div>
              <RightPanel />
           </div>
@@ -121,6 +148,66 @@ function App() {
                   <AICopilot />
                 </div>
              </div>
+          </div>
+        )}
+
+        {activeWorkspace === 'ALPHA' && (
+          <div className="flex-1 flex overflow-hidden">
+            <div className="w-[350px] h-full border-r border-border-dark flex-shrink-0">
+              <MFExplorer />
+            </div>
+            <div className="flex-1 bg-primary-bg p-6 overflow-auto">
+              <div className="max-w-4xl mx-auto">
+                <h2 className="text-2xl font-bold mb-2 text-white tracking-tight flex items-center">
+                  <Sparkles size={24} className="text-accent-amber mr-3" />
+                  ALPHA CLONING ENGINE
+                </h2>
+                <p className="text-text-muted mb-8 text-sm leading-relaxed">
+                  Analyze the highest conviction bets of top-tier fund managers and billionaire investors. 
+                  Our cloning engine deconstructs institutional filings into actionable trade setups.
+                </p>
+
+                <div className="grid grid-cols-2 gap-6">
+                  <div className="bg-elevated-bg border border-border-dark rounded-xl p-5">
+                    <h3 className="text-sm font-bold text-accent-amber uppercase mb-4">Sentiment Divergence</h3>
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-text-secondary">Institutional Buy-in (Last 30d)</span>
+                        <span className="text-gain-green font-bold">+₹4,200 Cr</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs">
+                        <span className="text-text-secondary">Retail Sentiment</span>
+                        <span className="text-loss-red font-bold">Bearish</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-primary-bg rounded-full overflow-hidden">
+                        <div className="h-full bg-gain-green w-3/4"></div>
+                      </div>
+                      <p className="text-[10px] text-text-muted italic">Bullish divergence detected: Big money is accumulating while retail exits.</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-elevated-bg border border-border-dark rounded-xl p-5">
+                    <h3 className="text-sm font-bold text-accent-amber uppercase mb-4">Conviction Hot-map</h3>
+                    <div className="flex flex-wrap gap-2">
+                       {['RELIANCE', 'HDFCBANK', 'TITAN', 'ZOMATO', 'TATA_MOTORS'].map(s => (
+                         <div key={s} className="bg-primary-bg px-2 py-1 rounded border border-accent-amber/30 text-[10px] font-bold">
+                           {s} <span className="text-accent-amber ml-1">98%</span>
+                         </div>
+                       ))}
+                    </div>
+                    <p className="text-[10px] text-text-muted mt-4 italic">Stocks present in 5+ top-performing fund portfolios.</p>
+                  </div>
+                </div>
+
+                <div className="mt-8 bg-surface-bg border border-accent-amber/20 rounded-xl p-8 text-center">
+                   <h3 className="text-lg font-bold text-white mb-2">Automated Clone Execution</h3>
+                   <p className="text-xs text-text-muted mb-6">Connect your brokerage account to automatically shadow-trade these portfolios with custom risk management.</p>
+                   <button className="bg-accent-amber text-black font-bold py-2 px-6 rounded-lg text-xs hover:shadow-[0_0_20px_rgba(240,165,0,0.3)] transition-all">
+                     ENABLE ALPHA SHADOW (BETA)
+                   </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>
