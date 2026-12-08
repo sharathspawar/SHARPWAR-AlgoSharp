@@ -11,7 +11,7 @@ type OrderType = OrderRequest['type'];
 const num = (v: string) => (v.trim() === '' ? null : Number(v));
 
 const TradePanel = () => {
-  const { focusedIndex, selectedSymbols, marketUpdate, orderQty, setOrderQty } = useTerminalStore();
+  const { focusedIndex, selectedSymbols, marketUpdate, orderQty, setOrderQty, tradingHalted } = useTerminalStore();
   const currentSymbol = selectedSymbols[focusedIndex] || 'RELIANCE';
 
   const [orderType, setOrderType] = useState<OrderType>('MARKET');
@@ -65,7 +65,7 @@ const TradePanel = () => {
   };
 
   const handleTrade = async (side: Side) => {
-    const problem = problemFor(side);
+    const problem = haltProblem ?? problemFor(side);
     if (problem) {
       setStatus({ ok: false, text: problem });
       return;
@@ -77,8 +77,9 @@ const TradePanel = () => {
     else if (!result.cancelled) setStatus({ ok: false, text: `Order failed: ${result.message}` });
   };
 
-  const buyProblem = problemFor('BUY');
-  const sellProblem = problemFor('SELL');
+  const haltProblem = tradingHalted ? 'Trading halted by the kill switch. Resume from the top bar first.' : null;
+  const buyProblem = haltProblem ?? problemFor('BUY');
+  const sellProblem = haltProblem ?? problemFor('SELL');
 
   return (
     <div className="w-full h-full bg-surface-bg flex flex-col shrink-0">

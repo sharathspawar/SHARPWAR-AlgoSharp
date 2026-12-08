@@ -26,6 +26,16 @@ interface TradeEvent {
   pnl: number;
 }
 
+export interface OrderRecord {
+  order_id: string;
+  symbol: string;
+  side: 'BUY' | 'SELL' | null;
+  qty: number | string | null;
+  price: number | string | null;
+  status: string;
+  timestamp: number;
+}
+
 interface TerminalState {
   // Connection
   isConnected: boolean;
@@ -49,6 +59,9 @@ interface TerminalState {
   focusedIndex: number;
   maximizedIndex: number | null;
   orderQty: number; // shared by the order ticket and the chart's order planner
+  orders: OrderRecord[]; // orders the backend recorded, newest last
+  tradingHalted: boolean; // kill switch engaged on the backend
+  haltReason: string | null;
   
   // Actions
   setConnection: (status: boolean) => void;
@@ -61,6 +74,9 @@ interface TerminalState {
   setFocusedIndex: (index: number) => void;
   setMaximizedIndex: (index: number | null) => void;
   setOrderQty: (qty: number) => void;
+  setOrders: (orders: OrderRecord[]) => void;
+  addOrder: (order: OrderRecord) => void;
+  setHalt: (halted: boolean, reason?: string | null) => void;
   updateMarketData: (data: any) => void;
   updatePortfolio: (data: any) => void;
   addLog: (log: string) => void;
@@ -86,6 +102,9 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   focusedIndex: 0,
   maximizedIndex: null,
   orderQty: 1,
+  orders: [],
+  tradingHalted: false,
+  haltReason: null,
 
   setConnection: (status) => set({ isConnected: status }),
   setSocket: (socket) => set({ socket }),
@@ -101,6 +120,9 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   setFocusedIndex: (focusedIndex) => set({ focusedIndex }),
   setMaximizedIndex: (maximizedIndex) => set({ maximizedIndex }),
   setOrderQty: (orderQty) => set({ orderQty }),
+  setOrders: (orders) => set({ orders }),
+  addOrder: (order) => set((s) => ({ orders: [...s.orders.filter(o => o.order_id !== order.order_id), order].slice(-100) })),
+  setHalt: (tradingHalted, haltReason = null) => set({ tradingHalted, haltReason: tradingHalted ? haltReason : null }),
   
   updateMarketData: () => set({ heartbeat: Date.now() }),
 

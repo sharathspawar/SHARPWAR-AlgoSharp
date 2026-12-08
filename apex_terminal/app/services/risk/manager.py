@@ -6,6 +6,7 @@ from app.schemas.market import Tick
 from app.core.trading_config import (
     RISK_REWARD_RATIO, BETA_REDUCE_HIGH, BETA_REDUCE_MID,
 )
+from app.core.dev_state import dev_state
 import structlog
 
 logger = structlog.get_logger()
@@ -90,13 +91,36 @@ class RiskManager:
 
     # ── Order validation ──────────────────────────────────────────────────
 
+    def reduces_position(self, order: Order) -> bool:
+        """True if the order only shrinks an existing position (an exit, never a flip)."""
+        held = self.positions.get(order.symbol, Decimal("0"))
+        if held == 0 or order.transaction_type is None:
+            return False
+        qty = Decimal(str(order.quantity))
+        signed = qty if order.transaction_type == TransactionType.BUY else -qty
+        return (signed > 0) != (held > 0) and abs(signed) <= abs(held)
+
     def validate_order(self, order: Order) -> tuple[bool, Optional[str]]:
-        """Gate every order through risk limits."""
+        """
+        Gate every order through risk limits.
+
+        Orders that only reduce an existing position are always allowed: a limit
+        breach must never trap the account in the position that caused it.
+        """
+        if self.reduces_position(order):
+            return True, None
+
+        if dev_state.trading_halted:
+            return False, f"TRADING_HALTED — {dev_state.halt_reason or 'kill switch'}; only exits allowed"
+
         if order.symbol in self.limits.instruments_blacklist:
             return False, "INSTRUMENT_BLACKLISTED"
 
         if self.current_risk.risk_level == "RED":
-            return False, "KILL_SWITCH_ACTIVE — daily loss limit breached"
+            return False, "KILL_SWITCH_ACTIVE — multiple risk limits breached; only exits allowed"
+
+        if self.current_risk.risk_level == "ORANGE":
+            return False, "DAILY_LOSS_LIMIT — daily loss limit breached; only exits allowed"
 
         if self.consecutive_losses >= self.MAX_CONSECUTIVE_LOSSES:
             return False, f"CONSECUTIVE_LOSS_LIMIT — {self.consecutive_losses} losses in a row"

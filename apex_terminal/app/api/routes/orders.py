@@ -7,6 +7,7 @@ import uuid
 from app import models, schemas
 from app.api import deps
 from app.services.oms.paper_trade import PaperTradeConnector
+from app.core.dev_state import dev_state
 
 router = APIRouter()
 
@@ -20,6 +21,8 @@ async def place_order(
     """
     Place a new order.
     """
+    if dev_state.trading_halted:
+        raise HTTPException(status_code=423, detail=f"Trading halted ({dev_state.halt_reason})")
     client_order_id = f"APEX-{uuid.uuid4().hex[:12]}"
     
     order = models.order.Order(

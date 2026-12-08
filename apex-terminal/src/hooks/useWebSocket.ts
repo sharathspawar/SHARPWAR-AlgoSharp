@@ -49,6 +49,10 @@ export const useWebSocket = () => {
             });
           } else if (data.type === 'ORDER') {
             addLog(`ORDER: ${JSON.stringify(data.payload)}`);
+            useTerminalStore.getState().addOrder(data.payload);
+          } else if (data.type === 'KILL_SWITCH') {
+            useTerminalStore.getState().setHalt(Boolean(data.payload?.halted), data.payload?.reason ?? null);
+            if (data.payload?.message) addLog(`KILL SWITCH: ${data.payload.message}`);
           } else if (data.type === 'TRADE_EVENT') {
             const { action, symbol, price } = data.payload;
             addLog(`TRADE: ${action} ${symbol} @ ${price}`);

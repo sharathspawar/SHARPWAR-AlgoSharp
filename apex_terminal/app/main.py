@@ -7,10 +7,12 @@ import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
+from app.core.origin_guard import OriginGuard
 from app.api.routes import auth, websocket, market, orders, ai, backtest, nse
 from app.services.websocket_manager import ws_manager
 from app.core.dev_state import dev_state
-from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick
+from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick, _kite_client
+from app.services.kill_switch import kill_all, resume_trading
 from app.services.data_ingestion.angel_feed import angel_feed
 from app.services.nse.service import nse_data
 
@@ -31,13 +33,17 @@ app = FastAPI(
 )
 
 # Set up CORS
+ALLOWED_ORIGINS = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Added last so it runs first: other websites cannot drive the API from a browser tab.
+app.add_middleware(OriginGuard, allowed_origins=ALLOWED_ORIGINS)
 
 # Include routers
 app.include_router(auth.router, prefix=f"{settings.API_V1_STR}/auth", tags=["auth"])
@@ -68,8 +74,13 @@ async def websocket_root(websocket: WebSocket):
     except WebSocketDisconnect:
         await ws_manager.disconnect(client_id)
 
+def _refuse_if_halted():
+    if dev_state.trading_halted:
+        raise HTTPException(status_code=423, detail=f"Trading halted ({dev_state.halt_reason}). Resume before placing orders.")
+
 @app.post("/order/place")
 async def place_order_direct(request: Request):
+    _refuse_if_halted()
     body = await request.json()
     order = {
         "order_id": str(uuid.uuid4())[:8],
@@ -85,10 +96,19 @@ async def place_order_direct(request: Request):
     return {"status": "success", "order_id": order["order_id"]}
 
 @app.post("/order/killall")
-async def kill_all():
-    dev_state.positions.clear()
-    await ws_manager.broadcast_portfolio(dev_state.equity, dev_state.daily_pnl, [], dev_state.holdings)
-    return {"message": "All positions squared off (DEV MODE)"}
+async def kill_all_route():
+    """Halt trading, stop the monitor, cancel pending broker orders, square off net positions."""
+    report = await kill_all(_kite_client(), reason="manual kill switch")
+    await ws_manager.broadcast_to_all({"type": "KILL_SWITCH", "payload": report})
+    await ws_manager.broadcast_portfolio(dev_state.equity, dev_state.daily_pnl, dev_state.positions, dev_state.holdings)
+    return report
+
+@app.post("/order/resume")
+async def resume_route():
+    """Lift the kill-switch halt. Does not reopen anything."""
+    resume_trading()
+    await ws_manager.broadcast_to_all({"type": "KILL_SWITCH", "payload": {"halted": False}})
+    return {"halted": False}
 
 @app.post("/trade-event")
 async def trade_event(request: Request):
@@ -129,7 +149,10 @@ async def get_state():
         "holdings": dev_state.holdings,
         "orders": dev_state.orders[-20:],
         "trade_events": dev_state.trade_events[-10:],
-        "prices": dev_state.prices
+        "prices": dev_state.prices,
+        "trading_halted": dev_state.trading_halted,
+        "halt_reason": dev_state.halt_reason,
+        "last_kill_report": dev_state.last_kill_report,
     }
 
 WATCHLIST_SYMBOLS = [
@@ -253,6 +276,7 @@ async def open_position(request: Request):
     Body: {trade_id, symbol, qty, entry, sl, target, side, order_tag, exchange, product}
     side BUY needs sl < entry < target; side SELL needs target < entry < sl.
     """
+    _refuse_if_halted()
     body = await request.json()
     try:
         register_trade(

@@ -1,33 +1,28 @@
 import { useTerminalStore } from '../store/useTerminalStore';
+import { fmtAsOf, fmtPrice, useNseQuote } from '../lib/nse';
 
-interface Level {
-  price: string;
-  size: number;
-  total: number;
-}
-
+/**
+ * Market depth needs a broker's level-2 feed (Angel / Kite), which is not wired in yet.
+ * Until then this shows NSE's delayed quote for the focused symbol, clearly labelled,
+ * instead of an invented order book.
+ */
 const OrderBook = () => {
   const { focusedIndex, selectedSymbols, marketUpdate } = useTerminalStore();
   const currentSymbol = selectedSymbols[focusedIndex] || 'RELIANCE';
+  const { data: q, isPending, isError } = useNseQuote(currentSymbol);
+  const tick = marketUpdate && marketUpdate.symbol === currentSymbol ? marketUpdate.price : null;
 
-  const bids: Level[] = [
-    { price: (2945.10).toFixed(2), size: 1250, total: 1250 },
-    { price: (2945.00).toFixed(2), size: 850, total: 2100 },
-    { price: (2944.90).toFixed(2), size: 2100, total: 4200 },
-    { price: (2944.80).toFixed(2), size: 3400, total: 7600 },
-    { price: (2944.75).toFixed(2), size: 120, total: 7720 },
-  ];
-
-  const asks: Level[] = [
-    { price: (2945.20).toFixed(2), size: 450, total: 450 },
-    { price: (2945.30).toFixed(2), size: 900, total: 1350 },
-    { price: (2945.40).toFixed(2), size: 1500, total: 2850 },
-    { price: (2945.50).toFixed(2), size: 2400, total: 5250 },
-    { price: (2945.60).toFixed(2), size: 110, total: 5360 },
-  ];
-
-  const maxTotal = 8000;
-  const currentPrice = (marketUpdate && marketUpdate.symbol === currentSymbol) ? marketUpdate.price : 2945.15;
+  const rows: [string, string][] = q
+    ? [
+        ['Open', fmtPrice(q.open)],
+        ['High', fmtPrice(q.high)],
+        ['Low', fmtPrice(q.low)],
+        ['Prev close', fmtPrice(q.prev_close)],
+        ['Volume', q.volume == null ? '—' : q.volume.toLocaleString('en-IN')],
+        ['52w high', fmtPrice(q.high_52w)],
+        ['52w low', fmtPrice(q.low_52w)],
+      ]
+    : [];
 
   return (
     <div className="flex flex-col h-full bg-surface-bg font-number text-[11px]">
@@ -35,48 +30,27 @@ const OrderBook = () => {
         <span className="font-bold text-text-primary text-[10px]">{currentSymbol}</span>
         <span className="text-[10px] text-text-muted">MARKET DEPTH</span>
       </div>
-      <div className="grid grid-cols-3 px-2 py-1 border-b border-border-dark text-text-muted font-sans font-bold uppercase text-[9px]">
-        <span>Size</span>
-        <span className="text-center">Price</span>
-        <span className="text-right">Total</span>
+
+      <div className="px-3 py-3 border-b border-border-dark font-sans text-[10px] leading-relaxed text-text-muted">
+        No depth feed connected. Bid/ask levels need a broker level-2 feed (Angel or Kite); NSE&apos;s public data has none.
       </div>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Asks (Sellers) */}
-        <div className="flex flex-col-reverse">
-          {asks.map((level, i) => (
-            <div key={i} className="grid grid-cols-3 px-2 py-0.5 relative group cursor-pointer hover:bg-loss-red/10">
-              <div 
-                className="absolute right-0 top-0 bottom-0 bg-loss-red/20 pointer-events-none" 
-                style={{ width: `${(level.total / maxTotal) * 100}%` }}
-              />
-              <span className="z-10 text-loss-red">{level.size.toLocaleString()}</span>
-              <span className="z-10 text-center text-text-primary font-bold">{level.price}</span>
-              <span className="z-10 text-right text-text-secondary">{level.total.toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
+      <div className="px-3 py-2 flex items-baseline justify-between border-b border-border-dark">
+        <span className="font-sans text-[10px] text-text-muted uppercase font-bold">
+          {tick != null ? 'Last (live tick)' : `Last · NSE delayed${q?.as_of ? ` · ${fmtAsOf(q.as_of)}` : ''}`}
+        </span>
+        <span className="text-sm font-bold text-accent-amber">{fmtPrice(tick ?? q?.ltp)}</span>
+      </div>
 
-        {/* Spread / Mid Price */}
-        <div className="bg-elevated-bg border-y border-border-dark px-2 py-1 flex justify-between items-center">
-          <span className="text-[10px] text-text-muted">SPREAD: 0.10</span>
-          <span className="text-sm font-bold text-accent-amber">{currentPrice.toFixed(2)}</span>
-        </div>
-
-        {/* Bids (Buyers) */}
-        <div className="flex flex-col">
-          {bids.map((level, i) => (
-            <div key={i} className="grid grid-cols-3 px-2 py-0.5 relative group cursor-pointer hover:bg-gain-green/10">
-              <div 
-                className="absolute left-0 top-0 bottom-0 bg-gain-green/20 pointer-events-none" 
-                style={{ width: `${(level.total / maxTotal) * 100}%` }}
-              />
-              <span className="z-10 text-gain-green">{level.size.toLocaleString()}</span>
-              <span className="z-10 text-center text-text-primary font-bold">{level.price}</span>
-              <span className="z-10 text-right text-text-secondary">{level.total.toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
+      <div className="flex-1 overflow-y-auto px-3 py-1">
+        {isPending && <div className="py-2 text-text-muted font-sans text-[10px]">Loading…</div>}
+        {isError && !q && <div className="py-2 text-loss-red font-sans text-[10px]">No NSE quote for {currentSymbol}.</div>}
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex justify-between py-0.5">
+            <span className="text-text-muted font-sans">{k}</span>
+            <span className="text-text-primary">{v}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

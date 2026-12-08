@@ -7,7 +7,7 @@ import { useTerminalStore } from '../store/useTerminalStore';
 import OptionsChain from './OptionsChain';
 
 const BottomTabs = () => {
-  const { positions, holdings, logs, activeWorkspace } = useTerminalStore();
+  const { positions, holdings, logs, activeWorkspace, orders } = useTerminalStore();
   const [activeTab, setActiveTab] = useState('POSITIONS');
 
   const tabs = [
@@ -172,14 +172,19 @@ const BottomTabs = () => {
                 </tr>
               </thead>
               <tbody>
-                <tr className="border-b border-border-dark/30">
-                  <td className="py-2 px-2 text-text-muted font-number">15:10:04</td>
-                  <td className="py-2 px-2 font-bold">RELIANCE</td>
-                  <td className="py-2 px-2">MARKET</td>
-                  <td className="py-2 px-2 text-loss-red">SELL</td>
-                  <td className="py-2 px-2 font-number">2945.20</td>
-                  <td className="py-2 px-2"><span className="bg-gain-green/10 text-gain-green px-1 rounded text-[8px] font-bold uppercase">Filled</span></td>
-                </tr>
+                {orders.length === 0 && (
+                  <tr><td colSpan={6} className="py-6 text-center text-text-muted italic text-[10px]">No orders recorded this session.</td></tr>
+                )}
+                {[...orders].reverse().map(o => (
+                  <tr key={o.order_id} className="border-b border-border-dark/30">
+                    <td className="py-2 px-2 text-text-muted font-number">{new Date(o.timestamp * 1000).toLocaleTimeString('en-IN', { hour12: false, timeZone: 'Asia/Kolkata' })}</td>
+                    <td className="py-2 px-2 font-bold">{o.symbol}</td>
+                    <td className="py-2 px-2">{o.price == null ? 'MARKET' : 'LIMIT'}</td>
+                    <td className={o.side === 'SELL' ? 'py-2 px-2 text-loss-red' : 'py-2 px-2 text-gain-green'}>{o.side ?? '—'} {o.qty ?? ''}</td>
+                    <td className="py-2 px-2 font-number">{o.price == null ? '—' : Number(o.price).toFixed(2)}</td>
+                    <td className="py-2 px-2"><span className="bg-info-blue/10 text-info-blue px-1 rounded text-[8px] font-bold uppercase">{o.status}</span></td>
+                  </tr>
+                ))}
               </tbody>
              </table>
           </div>
