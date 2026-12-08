@@ -7,7 +7,18 @@
  */
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-export const API_BASE: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
+/**
+ * Backend address. In development (Vite on :5173) the backend runs separately on :8000; in the
+ * built app the backend serves this page itself, so API calls go to the same origin ('').
+ */
+export const API_BASE: string =
+  import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : '');
+
+/** WebSocket URL for the backend's live feed, derived from API_BASE or the page's own address. */
+export const wsUrl = (path = '/ws'): string => {
+  if (API_BASE) return API_BASE.replace(/^http/, 'ws') + path;
+  return `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${path}`;
+};
 
 const POLL_MS = 60_000; // NSE refreshes quotes/indices every ~1 min, movers every 5 min
 

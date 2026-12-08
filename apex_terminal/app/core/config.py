@@ -53,7 +53,15 @@ class Settings(BaseSettings):
 
     # Browser origins allowed to call the API (comma separated). Others get 403 on
     # state-changing requests and WebSocket handshakes; see app/core/origin_guard.py.
-    CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    # The built dashboard is served by this backend on :8000 (same origin); :5173 is the Vite dev server.
+    CORS_ORIGINS: str = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173,http://127.0.0.1:5173")
+
+    # MASTER SWITCH for real orders. False (default): no order ever reaches a broker, even if a
+    # Kite token is supplied; exits and the kill switch run in paper/dev mode. Set true in .env only
+    # after reading docs/KITE_ORDERS.md (static IP, SEBI rules) and accepting the risk.
+    LIVE_TRADING_ENABLED: bool = False
 
     # Append-only log of position-monitor exits (also read by the Claude trade agent).
     TRADE_LOG_PATH: str = os.getenv("TRADE_LOG_PATH", "logs/claudeTrade.log")

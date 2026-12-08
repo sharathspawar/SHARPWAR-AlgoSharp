@@ -225,6 +225,9 @@ async def _place_exit_order(kite: Optional[KiteConnect], trade: Dict, reason: st
 
 
 def _kite_client() -> Optional[KiteConnect]:
+    """A Kite client for real orders, or None (paper/dev). None unless LIVE_TRADING_ENABLED is true."""
+    if not settings.LIVE_TRADING_ENABLED:
+        return None
     if not (dev_state.kite_api_key and dev_state.kite_access_token):
         return None
     try:

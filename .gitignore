@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 .env
 config_local.py
+.venv/
+node_modules/
+apex-terminal/dist/
+research/ml/models/
+research/ml/runs/

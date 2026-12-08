@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { emitTick } from '../lib/ticks';
+import { wsUrl } from '../lib/nse';
 import { useTerminalStore } from '../store/useTerminalStore';
 
 export const useWebSocket = () => {
@@ -8,10 +9,10 @@ export const useWebSocket = () => {
   const { setConnection, updatePortfolio, addLog, setSocket, addTradeEvent } = useTerminalStore();
 
   useEffect(() => {
-    const wsUrl = `ws://127.0.0.1:8000/ws`;
+    const url = wsUrl();
     
     const connect = () => {
-      const socket = new WebSocket(wsUrl);
+      const socket = new WebSocket(url);
       
       socket.onopen = () => {
         console.log('Connected to AlgoSharp Backend');
