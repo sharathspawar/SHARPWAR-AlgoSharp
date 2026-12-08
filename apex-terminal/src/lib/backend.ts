@@ -16,7 +16,9 @@ export interface KillReport {
   message: string;
   monitoring_stopped: string[];
   cancelled: { order_id: string; symbol: string }[];
-  squared_off: { symbol: string; side: string; qty: number; order_id: string }[];
+  squared_off: { symbol: string; side: string; qty: number; order_id: string; average_price?: number | null }[];
+  /** Accepted by Kite but not executed within the confirm window: the position may still be open. */
+  pending?: { symbol: string; side: string; qty: number; order_id: string; message: string }[];
   failures: { step: string; symbol?: string; order_id?: string; error: string }[];
 }
 
@@ -54,7 +56,8 @@ export function describeKill(r: KillReport): string {
   const lines = [r.message];
   if (r.monitoring_stopped.length) lines.push(`Stopped SL/target monitoring: ${r.monitoring_stopped.join(', ')}`);
   r.cancelled.forEach(c => lines.push(`Cancelled ${c.order_id} ${c.symbol ?? ''}`));
-  r.squared_off.forEach(p => lines.push(`${p.side} ${p.qty} ${p.symbol} → ${p.order_id}`));
+  r.squared_off.forEach(p => lines.push(`CLOSED ${p.side} ${p.qty} ${p.symbol} → ${p.order_id}${p.average_price ? ` @ ₹${p.average_price}` : ''}`));
+  (r.pending ?? []).forEach(p => lines.push(`NOT YET EXECUTED ${p.side} ${p.qty} ${p.symbol} (${p.order_id}): ${p.message}`));
   r.failures.forEach(f => lines.push(`FAILED ${f.step} ${f.symbol ?? f.order_id ?? ''}: ${f.error}`));
   return lines.join('\n');
 }

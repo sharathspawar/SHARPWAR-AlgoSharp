@@ -16,8 +16,12 @@ class FakeKite:
     VARIETY_REGULAR = "regular"
     ORDER_TYPE_MARKET = "MARKET"
 
-    def __init__(self, fail: Exception | None = None):
+    def __init__(self, fail: Exception | None = None, final_status: str = "COMPLETE",
+                 average_price: float | None = None, message: str = ""):
         self.fail = fail
+        self.final_status = final_status
+        self.average_price = average_price
+        self.message = message
         self.orders = []
 
     def place_order(self, **kw):
@@ -25,6 +29,11 @@ class FakeKite:
         if self.fail:
             raise self.fail
         return f"OID{len(self.orders)}"
+
+    def order_history(self, order_id):
+        return [{"status": "OPEN"}, {"status": self.final_status, "status_message": self.message,
+                 "filled_quantity": self.orders[-1]["quantity"] if self.final_status == "COMPLETE" else 0,
+                 "average_price": self.average_price}]
 
 
 @pytest.fixture(autouse=True)

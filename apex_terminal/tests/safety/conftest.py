@@ -25,12 +25,15 @@ def clean_state():
 
 
 class FakeKite:
-    def __init__(self, orders=(), positions=(), fail_cancel=(), fail_place=(), fail_list=False):
+    def __init__(self, orders=(), positions=(), fail_cancel=(), fail_place=(), fail_list=False,
+                 final_status=None):
         self._orders = list(orders)
         self._positions = list(positions)
         self.fail_cancel = set(fail_cancel)
         self.fail_place = set(fail_place)
         self.fail_list = fail_list
+        self.final_status = final_status or {}   # tradingsymbol -> final status (default COMPLETE)
+        self.placed = {}                          # order_id -> tradingsymbol
         self.calls = []
 
     def orders(self):
@@ -53,7 +56,14 @@ class FakeKite:
         self.calls.append(("place", kw))
         if kw["tradingsymbol"] in self.fail_place:
             raise RuntimeError("freeze quantity exceeded")
-        return f"K{len(self.calls)}"
+        oid = f"K{len(self.calls)}"
+        self.placed[oid] = kw["tradingsymbol"]
+        return oid
+
+    def order_history(self, order_id):
+        status = self.final_status.get(self.placed.get(order_id), "COMPLETE")
+        return [{"status": status, "status_message": "" if status == "COMPLETE" else "RMS: rejected",
+                 "filled_quantity": 0, "average_price": 100.0}]
 
 
 @pytest_asyncio.fixture
