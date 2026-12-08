@@ -85,11 +85,26 @@ def node_major() -> int | None:
 
 
 def copy_env_templates() -> None:
-    for folder in (BACKEND, FRONTEND):
-        example, env = folder / ".env.example", folder / ".env"
-        if example.exists() and not env.exists():
-            shutil.copyfile(example, env)
-            say(f"created {env.relative_to(ROOT)} from the template (edit it to add your keys)")
+    """Create apex_terminal/.env from the template, with a random per-install SECRET_KEY."""
+    import secrets
+    example, env = BACKEND / ".env.example", BACKEND / ".env"
+    if example.exists() and not env.exists():
+        shutil.copyfile(example, env)
+        say(f"created {env.relative_to(ROOT)} (add your own keys there or in the dashboard's Settings)")
+    if env.exists():
+        lines = env.read_text().splitlines()
+        weak = {"", "development_secret_key_change_in_prod"}
+        changed = False
+        for i, line in enumerate(lines):
+            if line.startswith("SECRET_KEY=") and line.split("=", 1)[1].strip() in weak:
+                lines[i] = f"SECRET_KEY={secrets.token_urlsafe(48)}"
+                changed = True
+        if not any(l.startswith("SECRET_KEY=") for l in lines):
+            lines.append(f"SECRET_KEY={secrets.token_urlsafe(48)}")
+            changed = True
+        if changed:
+            env.write_text("\n".join(lines) + "\n")
+            say("generated a random SECRET_KEY for this install")
 
 
 def ensure_installed() -> None:
