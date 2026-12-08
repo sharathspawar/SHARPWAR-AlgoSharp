@@ -1,21 +1,57 @@
 """
 Position Monitor — tick-level SL/Target enforcer.
 
-On every price tick, checks all monitored trades against their SL and target.
-Fires a SELL MARKET exit order instantly when either is breached.
-Integrates with ZerodhaConnector for real exits, falls back to paper log in dev mode.
+On every price tick, checks each monitored trade against its SL and target and,
+when either is breached, closes the position with a MARKET order on the
+opposite side (SELL to close a long, BUY to close a short) using the trade's
+own exchange and product. Places real orders through KiteConnect when a Kite
+token is set; otherwise the exit is paper-logged only.
+
+Safety rules:
+- A trade is validated when registered: qty > 0 and, for a long, sl < entry < target;
+  for a short, target < entry < sl. A bad bracket would otherwise exit at once.
+- One active trade per symbol; a second registration for the same symbol is refused
+  rather than silently replacing (and un-protecting) the first.
+- If the broker rejects the exit, the trade stays listed with status EXIT_FAILED and an
+  EXIT_FAILED event is broadcast. It is NOT retried automatically: an order that failed
+  ambiguously may still have filled, and a blind retry could double the exit.
 """
 
 import asyncio
+import os
 import time
-import structlog
 from typing import Dict, Optional
+
+import structlog
 from kiteconnect import KiteConnect
 
+from app.core.config import settings
 from app.core.dev_state import dev_state
 from app.services.websocket_manager import ws_manager
 
 logger = structlog.get_logger()
+
+SIDES = ("BUY", "SELL")
+STATUS_ACTIVE = "ACTIVE"
+STATUS_EXITING = "EXITING"
+STATUS_EXIT_FAILED = "EXIT_FAILED"
+
+
+class TradeRegistrationError(ValueError):
+    """A trade was refused for monitoring (bad bracket, bad side, duplicate symbol)."""
+
+
+def validate_bracket(side: str, qty: int, entry: float, sl: float, target: float) -> None:
+    if side not in SIDES:
+        raise TradeRegistrationError(f"side must be BUY or SELL, got {side!r}")
+    if qty <= 0:
+        raise TradeRegistrationError(f"qty must be positive, got {qty}")
+    if min(entry, sl, target) <= 0:
+        raise TradeRegistrationError("entry, sl and target must be positive")
+    if side == "BUY" and not (sl < entry < target):
+        raise TradeRegistrationError(f"long trade needs sl < entry < target (got sl={sl}, entry={entry}, target={target})")
+    if side == "SELL" and not (target < entry < sl):
+        raise TradeRegistrationError(f"short trade needs target < entry < sl (got target={target}, entry={entry}, sl={sl})")
 
 
 def register_trade(
@@ -27,9 +63,18 @@ def register_trade(
     target: float,
     side: str = "BUY",
     order_tag: str = "",
-):
-    """Register a live trade for tick-level monitoring."""
-    dev_state.monitored_trades[symbol] = {
+    exchange: str = "NSE",
+    product: str = "MIS",
+) -> Dict:
+    """Register a live trade for tick-level monitoring. Raises TradeRegistrationError."""
+    side = side.upper()
+    validate_bracket(side, qty, entry, sl, target)
+    existing = dev_state.monitored_trades.get(symbol)
+    if existing is not None:
+        raise TradeRegistrationError(
+            f"{symbol} is already monitored (trade {existing['trade_id']}, status {existing['status']}); close it first"
+        )
+    trade = {
         "trade_id": trade_id,
         "symbol": symbol,
         "qty": qty,
@@ -37,13 +82,18 @@ def register_trade(
         "sl": sl,
         "target": target,
         "side": side,
+        "exchange": exchange,
+        "product": product,
         "order_tag": order_tag,
+        "status": STATUS_ACTIVE,
         "triggered": False,
         "registered_at": time.time(),
     }
+    dev_state.monitored_trades[symbol] = trade
     logger.info("Trade registered for monitoring",
-                trade_id=trade_id, symbol=symbol,
+                trade_id=trade_id, symbol=symbol, side=side,
                 entry=entry, sl=sl, target=target, qty=qty)
+    return trade
 
 
 def deregister_trade(symbol: str):
@@ -53,57 +103,122 @@ def deregister_trade(symbol: str):
         logger.info("Trade deregistered", symbol=symbol, trade_id=removed.get("trade_id"))
 
 
-async def _place_exit_order(kite: KiteConnect, trade: Dict, reason: str, ltp: float):
-    """Place a SELL MARKET MIS exit order via KiteConnect."""
+def exit_reason(trade: Dict, ltp: float) -> Optional[str]:
+    """SL_HIT / TARGET_HIT for this tick, or None. Direction depends on the trade's side."""
+    if trade["side"] == "SELL":
+        if ltp >= trade["sl"]:
+            return "SL_HIT"
+        if ltp <= trade["target"]:
+            return "TARGET_HIT"
+        return None
+    if ltp <= trade["sl"]:
+        return "SL_HIT"
+    if ltp >= trade["target"]:
+        return "TARGET_HIT"
+    return None
+
+
+def trade_pnl(trade: Dict, exit_price: float) -> float:
+    direction = 1 if trade["side"] == "BUY" else -1
+    return round((exit_price - trade["entry"]) * trade["qty"] * direction, 2)
+
+
+def _append_trade_log(line: str) -> None:
+    """Best effort: a log failure must never stop an exit."""
+    try:
+        path = settings.TRADE_LOG_PATH
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a") as f:
+            f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {line}\n")
+    except OSError as e:
+        logger.error("Trade log write failed", path=settings.TRADE_LOG_PATH, error=str(e))
+
+
+async def _place_exit_order(kite: Optional[KiteConnect], trade: Dict, reason: str, ltp: float):
+    """Close the trade with a MARKET order on the opposite side."""
     symbol = trade["symbol"]
     qty = trade["qty"]
     trade_id = trade["trade_id"]
-    pnl = round((ltp - trade["entry"]) * qty, 2)
+    exit_side = "SELL" if trade["side"] == "BUY" else "BUY"
+    pnl = trade_pnl(trade, ltp)  # estimate at the trigger price; the fill may differ
 
     log_line = (
-        f"[EXIT] {symbol} | reason={reason} | ltp={ltp} | "
+        f"[EXIT] {symbol} | side={trade['side']} exit={exit_side} | reason={reason} | ltp={ltp} | "
         f"entry={trade['entry']} | sl={trade['sl']} | target={trade['target']} | "
-        f"qty={qty} | pnl=₹{pnl}"
+        f"qty={qty} | est_pnl=₹{pnl}"
     )
 
+    failed: Optional[str] = None
+    order_id = None
     if kite:
         try:
-            order_id = kite.place_order(
-                variety=kite.VARIETY_REGULAR,
-                exchange="NSE",
-                tradingsymbol=symbol,
-                transaction_type=kite.TRANSACTION_TYPE_SELL,
-                quantity=qty,
-                product=kite.PRODUCT_MIS,
-                order_type=kite.ORDER_TYPE_MARKET,
-                validity="DAY",
-                tag=f"APEX_{reason[:4].upper()}",
+            order_id = await asyncio.get_running_loop().run_in_executor(
+                None,
+                lambda: kite.place_order(
+                    variety=kite.VARIETY_REGULAR,
+                    exchange=trade.get("exchange", "NSE"),
+                    tradingsymbol=symbol,
+                    transaction_type=exit_side,
+                    quantity=qty,
+                    product=trade.get("product", "MIS"),
+                    order_type=kite.ORDER_TYPE_MARKET,
+                    validity="DAY",
+                    tag=f"APEX_{reason[:4].upper()}",
+                ),
             )
             log_line += f" | kite_order_id={order_id}"
-            logger.info("Exit order placed", symbol=symbol, reason=reason, order_id=order_id, pnl=pnl)
+            logger.info("Exit order placed", symbol=symbol, reason=reason, exit_side=exit_side, order_id=order_id, pnl=pnl)
         except Exception as e:
+            failed = str(e)
             log_line += f" | ORDER_FAILED={e}"
-            logger.error("Exit order failed", symbol=symbol, error=str(e))
+            logger.error("Exit order failed — position still open", symbol=symbol, exit_side=exit_side, error=failed)
     else:
         log_line += " | DEV_MODE=no_real_order"
         logger.warning("DEV MODE — exit logged but no real order placed", symbol=symbol, reason=reason)
 
-    # Write to claudeTrade.log so Claude can also see it
-    with open("/home/probots/claudeTrade.log", "a") as f:
-        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {log_line}\n")
+    _append_trade_log(log_line)
 
-    # Broadcast exit event to Apex dashboard
+    if failed:
+        # Keep it visible; do not retry automatically (see module docstring).
+        trade["status"] = STATUS_EXIT_FAILED
+        trade["exit_error"] = failed
+        await ws_manager.broadcast_trade_event({
+            "type": "EXIT_FAILED",
+            "symbol": symbol,
+            "trade_id": trade_id,
+            "reason": reason,
+            "exit_side": exit_side,
+            "ltp": ltp,
+            "error": failed,
+            "timestamp": time.time(),
+        })
+        return
+
+    deregister_trade(symbol)
     await ws_manager.broadcast_trade_event({
         "type": "EXIT",
         "symbol": symbol,
         "trade_id": trade_id,
         "reason": reason,
+        "exit_side": exit_side,
         "ltp": ltp,
         "pnl": pnl,
+        "order_id": order_id,
         "timestamp": time.time(),
     })
-
     dev_state.daily_pnl = round(dev_state.daily_pnl + pnl, 2)
+
+
+def _kite_client() -> Optional[KiteConnect]:
+    if not (dev_state.kite_api_key and dev_state.kite_access_token):
+        return None
+    try:
+        kite = KiteConnect(api_key=dev_state.kite_api_key)
+        kite.set_access_token(dev_state.kite_access_token)
+        return kite
+    except Exception as e:
+        logger.error("KiteConnect init failed", error=str(e))
+        return None
 
 
 async def on_tick(symbol: str, ltp: float):
@@ -115,28 +230,11 @@ async def on_tick(symbol: str, ltp: float):
     if not trade or trade["triggered"]:
         return
 
-    sl = trade["sl"]
-    target = trade["target"]
-    reason: Optional[str] = None
-
-    if ltp <= sl:
-        reason = "SL_HIT"
-    elif ltp >= target:
-        reason = "TARGET_HIT"
-
+    reason = exit_reason(trade, ltp)
     if reason:
-        trade["triggered"] = True  # prevent double-fire
-        deregister_trade(symbol)
-
-        kite = None
-        if dev_state.kite_api_key and dev_state.kite_access_token:
-            try:
-                kite = KiteConnect(api_key=dev_state.kite_api_key)
-                kite.set_access_token(dev_state.kite_access_token)
-            except Exception as e:
-                logger.error("KiteConnect init failed", error=str(e))
-
-        await _place_exit_order(kite, trade, reason, ltp)
+        trade["triggered"] = True  # prevent double-fire while the exit is in flight
+        trade["status"] = STATUS_EXITING
+        await _place_exit_order(_kite_client(), trade, reason, ltp)
 
 
 async def on_angel_tick(tick) -> None:

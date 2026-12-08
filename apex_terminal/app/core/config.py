@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     NSE_MCP_CM_MARKET_URL: str = os.getenv("NSE_MCP_CM_MARKET_URL", "https://mcp.nseindia.in/cmmkt/mcp")
     NSE_MCP_BHAVCOPY_URL: str = os.getenv("NSE_MCP_BHAVCOPY_URL", "https://mcp.nseindia.in/bhavcopy/cm/mcp")
 
+    # Append-only log of position-monitor exits (also read by the Claude trade agent).
+    TRADE_LOG_PATH: str = os.getenv("TRADE_LOG_PATH", "logs/claudeTrade.log")
+
     class Config:
         case_sensitive = True
 

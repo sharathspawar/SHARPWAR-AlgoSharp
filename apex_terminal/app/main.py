@@ -4,7 +4,7 @@ import uuid
 import json
 import time
 import httpx
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.routes import auth, websocket, market, orders, ai, backtest, nse
@@ -250,19 +250,27 @@ async def set_kite_token(request: Request):
 async def open_position(request: Request):
     """
     Register a live trade for tick-level SL/Target monitoring.
-    Body: {trade_id, symbol, qty, entry, sl, target, side, order_tag}
+    Body: {trade_id, symbol, qty, entry, sl, target, side, order_tag, exchange, product}
+    side BUY needs sl < entry < target; side SELL needs target < entry < sl.
     """
     body = await request.json()
-    register_trade(
-        trade_id=body.get("trade_id", str(uuid.uuid4())[:8]),
-        symbol=body["symbol"],
-        qty=int(body["qty"]),
-        entry=float(body["entry"]),
-        sl=float(body["sl"]),
-        target=float(body["target"]),
-        side=body.get("side", "BUY"),
-        order_tag=body.get("order_tag", ""),
-    )
+    try:
+        register_trade(
+            trade_id=body.get("trade_id", str(uuid.uuid4())[:8]),
+            symbol=body["symbol"],
+            qty=int(body["qty"]),
+            entry=float(body["entry"]),
+            sl=float(body["sl"]),
+            target=float(body["target"]),
+            side=str(body.get("side", "BUY")),
+            order_tag=body.get("order_tag", ""),
+            exchange=body.get("exchange", "NSE"),
+            product=body.get("product", "MIS"),
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=422, detail=f"missing field: {e.args[0]}")
+    except (TypeError, ValueError) as e:  # TradeRegistrationError is a ValueError
+        raise HTTPException(status_code=422, detail=str(e))
     monitored = len(dev_state.monitored_trades)
     logger.info("Position registered", symbol=body["symbol"], monitored_count=monitored)
     return {"status": "ok", "symbol": body["symbol"], "monitored_count": monitored}
