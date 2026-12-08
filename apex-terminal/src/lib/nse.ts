@@ -93,7 +93,7 @@ export class NseHttpError extends Error {
 }
 
 async function getJson<T>(path: string, params: Record<string, string | number>): Promise<T> {
-  const url = new URL(`${API_BASE}/api/v1/nse/${path}`);
+  const url = new URL(`${API_BASE}/api/v1/nse/${path}`, window.location.href);
   Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
   const res = await fetch(url);
   if (!res.ok) {
