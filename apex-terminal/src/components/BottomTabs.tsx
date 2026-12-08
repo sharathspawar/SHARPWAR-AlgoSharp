@@ -4,6 +4,7 @@ import { Pause, Square, TrendingUp, TrendingDown } from 'lucide-react';
 import MacroView from './MacroView';
 import { useTerminalStore } from '../store/useTerminalStore';
 
+import PaperTrading from './PaperTrading';
 import OptionsChain from './OptionsChain';
 
 const BottomTabs = () => {
@@ -12,6 +13,7 @@ const BottomTabs = () => {
 
   const tabs = [
     { id: 'POSITIONS', label: 'Open Positions' },
+    { id: 'PAPER', label: 'Paper Trading' },
     { id: 'HOLDINGS', label: 'Portfolio (CNC)' },
     { id: 'OPTIONS', label: 'Options Chain', hidden: activeWorkspace !== 'NSE' },
     { id: 'ORDERS', label: 'Order History' },
@@ -139,6 +141,7 @@ const BottomTabs = () => {
           </div>
         )}
 
+        {activeTab === 'PAPER' && <PaperTrading />}
         {activeTab === 'OPTIONS' && <OptionsChain />}
 
         {activeTab === 'MACRO' && <MacroView />}

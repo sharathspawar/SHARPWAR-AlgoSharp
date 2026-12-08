@@ -62,6 +62,10 @@ class AngelNotConnected(AngelError):
     """No Angel session."""
 
 
+class AngelSymbolNotFound(KeyError):
+    """The symbol is not in Angel's NSE instrument list (renamed, delisted or mistyped)."""
+
+
 # Subscription mode — 1=LTP only (fastest), 2=Quote, 3=SnapQuote
 LTP_MODE = 1
 
@@ -353,7 +357,7 @@ class AngelFeed(DataSource):
         await self._load_scrip_master()
         token = self._resolve_token(symbol)
         if token is None:
-            raise KeyError(symbol)
+            raise AngelSymbolNotFound(symbol)
         params = {
             "exchange": "NSE",
             "symboltoken": token,

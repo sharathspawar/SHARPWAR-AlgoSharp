@@ -250,6 +250,8 @@ async def on_angel_tick(tick) -> None:
     change_pct = ((ltp - prev_close) / prev_close * 100) if prev_close else 0
     await ws_manager.broadcast_tick(symbol, ltp, round(change_pct, 2))
     await on_tick(symbol, ltp)
+    from app.services.trading import runtime as trading_runtime  # late import: avoids a cycle
+    await trading_runtime.on_tick(tick)
 
 
 async def start_kite_tick_poller(interval_seconds: float = 1.0):
