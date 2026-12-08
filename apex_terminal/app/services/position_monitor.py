@@ -4,7 +4,9 @@ Position Monitor — tick-level SL/Target enforcer.
 On every price tick, checks each monitored trade against its SL and target and,
 when either is breached, closes the position with a MARKET order on the
 opposite side (SELL to close a long, BUY to close a short) using the trade's
-own exchange and product. Places real orders through KiteConnect when a Kite
+own exchange and product. Exits go through app/services/oms/kite_exec.py: Kite's automatic
+market protection (required under SEBI's retail-algo rules), pacing, and a check of the
+order's final status, so an exit is only booked once Kite reports it COMPLETE. Places real orders through KiteConnect when a Kite
 token is set; otherwise the exit is paper-logged only.
 
 Safety rules:
@@ -28,6 +30,7 @@ from kiteconnect import KiteConnect
 from app.core.config import settings
 from app.core.dev_state import dev_state
 from app.services.websocket_manager import ws_manager
+from app.services.oms.kite_exec import place_market_exit
 
 logger = structlog.get_logger()
 
@@ -35,6 +38,7 @@ SIDES = ("BUY", "SELL")
 STATUS_ACTIVE = "ACTIVE"
 STATUS_EXITING = "EXITING"
 STATUS_EXIT_FAILED = "EXIT_FAILED"
+STATUS_EXIT_PENDING = "EXIT_PENDING"   # Kite accepted the exit but it had not executed when we stopped checking
 
 
 class TradeRegistrationError(ValueError):
@@ -149,34 +153,45 @@ async def _place_exit_order(kite: Optional[KiteConnect], trade: Dict, reason: st
     )
 
     failed: Optional[str] = None
+    pending: Optional[str] = None
     order_id = None
     if kite:
-        try:
-            order_id = await asyncio.get_running_loop().run_in_executor(
-                None,
-                lambda: kite.place_order(
-                    variety=kite.VARIETY_REGULAR,
-                    exchange=trade.get("exchange", "NSE"),
-                    tradingsymbol=symbol,
-                    transaction_type=exit_side,
-                    quantity=qty,
-                    product=trade.get("product", "MIS"),
-                    order_type=kite.ORDER_TYPE_MARKET,
-                    validity="DAY",
-                    tag=f"APEX_{reason[:4].upper()}",
-                ),
-            )
-            log_line += f" | kite_order_id={order_id}"
-            logger.info("Exit order placed", symbol=symbol, reason=reason, exit_side=exit_side, order_id=order_id, pnl=pnl)
-        except Exception as e:
-            failed = str(e)
-            log_line += f" | ORDER_FAILED={e}"
+        outcome = await place_market_exit(
+            kite, exchange=trade.get("exchange", "NSE"), tradingsymbol=symbol,
+            transaction_type=exit_side, quantity=qty, product=trade.get("product", "MIS"),
+            tag=f"APEX_{reason[:4].upper()}",
+        )
+        order_id = outcome.order_id
+        log_line += f" | kite_order_id={order_id} | status={outcome.status}"
+        if outcome.executed:
+            if outcome.average_price:
+                pnl = trade_pnl(trade, float(outcome.average_price))   # book the actual fill
+                log_line += f" | fill={outcome.average_price} | pnl=₹{pnl}"
+            logger.info("Exit order executed", symbol=symbol, reason=reason, exit_side=exit_side,
+                        order_id=order_id, pnl=pnl)
+        elif outcome.status == "PENDING":
+            pending = outcome.message
+            log_line += f" | PENDING={outcome.message}"
+        else:
+            failed = f"{outcome.status}: {outcome.message}"
+            log_line += f" | ORDER_FAILED={failed}"
             logger.error("Exit order failed — position still open", symbol=symbol, exit_side=exit_side, error=failed)
     else:
         log_line += " | DEV_MODE=no_real_order"
         logger.warning("DEV MODE — exit logged but no real order placed", symbol=symbol, reason=reason)
 
     _append_trade_log(log_line)
+
+    if pending:
+        # Accepted by Kite but not executed within the confirm window. Not booked, not retried.
+        trade["status"] = STATUS_EXIT_PENDING
+        trade["exit_order_id"] = order_id
+        await ws_manager.broadcast_trade_event({
+            "type": "EXIT_PENDING", "symbol": symbol, "trade_id": trade_id, "reason": reason,
+            "exit_side": exit_side, "ltp": ltp, "order_id": order_id, "message": pending,
+            "timestamp": time.time(),
+        })
+        return
 
     if failed:
         # Keep it visible; do not retry automatically (see module docstring).

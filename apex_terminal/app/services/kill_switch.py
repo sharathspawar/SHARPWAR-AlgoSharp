@@ -8,7 +8,10 @@ Order of operations matters:
 3. Cancel every pending broker order first, so a resting SL or limit cannot fill
    after the square-off and open a new position.
 4. Square off every non-zero net position with a MARKET order on the opposite side,
-   keeping its exchange and product.
+   keeping its exchange and product, with Kite's automatic market protection (required under
+   SEBI's retail-algo rules; plain MARKET orders are rejected), paced under 10 orders/s.
+5. Confirm each exit's final status at Kite. Only COMPLETE counts as squared off; orders
+   still open after the confirm window are reported as pending, rejections as failures.
 
 Holdings (CNC delivery stock bought on earlier days) are not sold.
 Each broker call is reported individually; one failure does not stop the rest.
@@ -22,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional
 import structlog
 
 from app.core.dev_state import dev_state
+from app.services.oms import kite_exec
 
 logger = structlog.get_logger()
 
@@ -50,7 +54,8 @@ async def kill_all(kite: Optional[Any], reason: str = "manual") -> Dict:
         "broker_connected": kite is not None,
         "monitoring_stopped": stopped,
         "cancelled": [],
-        "squared_off": [],
+        "squared_off": [],     # confirmed COMPLETE at Kite
+        "pending": [],         # accepted by Kite, not executed within the confirm window
         "failures": [],
     }
 
@@ -70,53 +75,62 @@ async def kill_all(kite: Optional[Any], reason: str = "manual") -> Dict:
     for o in orders:
         if o.get("status") not in PENDING_STATUSES:
             continue
-        try:
-            await _call(kite.cancel_order, variety=o.get("variety", "regular"), order_id=o["order_id"],
-                        parent_order_id=o.get("parent_order_id"))
+        err = await kite_exec.cancel(kite, variety=o.get("variety", "regular"), order_id=o["order_id"],
+                                     parent_order_id=o.get("parent_order_id"))
+        if err is None:
             report["cancelled"].append({"order_id": o["order_id"], "symbol": o.get("tradingsymbol")})
-        except Exception as e:
+        else:
             report["failures"].append({"step": "cancel", "order_id": o.get("order_id"),
-                                       "symbol": o.get("tradingsymbol"), "error": str(e)})
+                                       "symbol": o.get("tradingsymbol"), "error": err})
 
-    # Square off net positions.
+    # Square off net positions: place every exit first (paced under Kite's 10/s), then confirm
+    # them together, so one slow confirmation doesn't delay the others.
     try:
         positions: List[Dict] = (await _call(kite.positions)).get("net", [])
     except Exception as e:
         positions = []
-        report["failures"].append({"step": "list_positions", "error": str(e)})
+        report["failures"].append({"step": "list_positions", "error": kite_exec.explain_error(e)})
+    placed = []
     for p in positions:
         qty = int(p.get("quantity") or 0)
         if qty == 0:
             continue
         side = "SELL" if qty > 0 else "BUY"
-        try:
-            order_id = await _call(
-                kite.place_order,
-                variety="regular",
-                exchange=p["exchange"],
-                tradingsymbol=p["tradingsymbol"],
-                transaction_type=side,
-                quantity=abs(qty),
-                product=p["product"],
-                order_type="MARKET",
-                validity="DAY",
-                tag="APEX_KILL",
-            )
-            report["squared_off"].append({"symbol": p["tradingsymbol"], "exchange": p["exchange"],
-                                          "product": p["product"], "side": side, "qty": abs(qty),
-                                          "order_id": order_id})
-        except Exception as e:
-            report["failures"].append({"step": "square_off", "symbol": p.get("tradingsymbol"),
-                                       "side": side, "qty": abs(qty), "error": str(e)})
+        info = {"symbol": p["tradingsymbol"], "exchange": p["exchange"], "product": p["product"],
+                "side": side, "qty": abs(qty)}
+        outcome = await kite_exec.place_market_exit(
+            kite, exchange=p["exchange"], tradingsymbol=p["tradingsymbol"], transaction_type=side,
+            quantity=abs(qty), product=p["product"], tag="APEX_KILL", confirm_timeout_s=0)
+        if outcome.order_id is None:
+            report["failures"].append({"step": "square_off", **info, "error": outcome.message})
+        else:
+            placed.append((info, outcome))
 
-    n_fail = len(report["failures"])
+    async def settle(info, outcome):
+        if outcome.status in ("COMPLETE", "REJECTED", "CANCELLED"):
+            return info, outcome
+        return info, await kite_exec.confirm(kite, outcome.order_id)
+
+    for info, outcome in await asyncio.gather(*(settle(i, o) for i, o in placed)):
+        row = {**info, "order_id": outcome.order_id, "status": outcome.status}
+        if outcome.executed:
+            report["squared_off"].append({**row, "average_price": outcome.average_price})
+        elif outcome.status == "PENDING":
+            report["pending"].append({**row, "message": outcome.message})
+        else:
+            report["failures"].append({"step": "square_off", **row, "error": outcome.message})
+
+    n_fail, n_pend = len(report["failures"]), len(report["pending"])
     report["message"] = (
         f"Trading halted. Cancelled {len(report['cancelled'])} order(s), "
-        f"sent {len(report['squared_off'])} square-off order(s)"
-        + (f", {n_fail} FAILED: check the broker now." if n_fail else ".")
+        f"{len(report['squared_off'])} position(s) confirmed closed"
+        + (f", {n_pend} exit(s) NOT YET EXECUTED" if n_pend else "")
+        + (f", {n_fail} FAILED" if n_fail else "")
+        + (": check the broker now." if (n_fail or n_pend) else ".")
     )
     dev_state.last_kill_report = report
-    (logger.error if n_fail else logger.warning)("Kill switch executed", **{k: report[k] for k in ("cancelled", "squared_off", "failures")})
+    (logger.error if (n_fail or n_pend) else logger.warning)(
+        "Kill switch executed", **{k: report[k] for k in ("cancelled", "squared_off", "pending", "failures")})
     return report
 
 

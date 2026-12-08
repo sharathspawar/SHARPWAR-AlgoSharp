@@ -30,7 +30,7 @@ confluent-kafka>=2.3.0
 structlog>=23.2.0
 
 # Brokers
-kiteconnect>=5.0.1
+kiteconnect>=5.2.2  # market_protection support (SEBI retail-algo rules)
 NorenRestApiPy>=0.0.22
 smartapi-python>=1.5.5
 websocket-client>=1.6.0  # undeclared dependency of smartapi-python
