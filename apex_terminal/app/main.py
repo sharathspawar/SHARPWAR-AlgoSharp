@@ -8,11 +8,12 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.origin_guard import OriginGuard
-from app.api.routes import auth, websocket, market, orders, ai, backtest, nse
+from app.api.routes import auth, websocket, market, orders, ai, backtest, nse, intraday
 from app.services.websocket_manager import ws_manager
 from app.core.dev_state import dev_state
 from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick, _kite_client
 from app.services.kill_switch import kill_all, resume_trading
+from app.services.data_ingestion.angel_session import AngelCredentials, angel_session
 from app.services.data_ingestion.angel_feed import angel_feed
 from app.services.nse.service import nse_data
 
@@ -52,6 +53,7 @@ app.include_router(market.router, prefix=f"{settings.API_V1_STR}/market", tags=[
 app.include_router(orders.router, prefix=f"{settings.API_V1_STR}/orders", tags=["orders"])
 app.include_router(ai.router, prefix=f"{settings.API_V1_STR}/ai", tags=["ai"])
 app.include_router(backtest.router, prefix=f"{settings.API_V1_STR}/backtest", tags=["backtest"])
+app.include_router(intraday.router, prefix=f"{settings.API_V1_STR}/intraday", tags=["intraday"])
 app.include_router(nse.router, prefix=f"{settings.API_V1_STR}/nse", tags=["nse"])
 
 @app.get("/health")
@@ -202,40 +204,23 @@ async def angel_login(request: Request):
     """
     Authenticate Angel SmartAPI for live data feed.
     Body: {api_key, client_code, password, totp_secret}
-    Call this once every morning — token lasts until 6 AM next day.
+    Normally not needed: with ANGEL_* set in .env the backend logs in at startup and
+    every morning by itself (app/services/data_ingestion/angel_session.py).
     """
     body = await request.json()
-    success = await angel_feed.login(
-        api_key=body["api_key"],
-        client_code=body["client_code"],
-        password=body["password"],
-        totp_secret=body["totp_secret"],
-    )
-    if not success:
-        return {"status": "error", "message": "Angel authentication failed"}
-
-    # Wire tick callback → position monitor SL/target enforcer
-    angel_feed.set_callback(on_angel_tick)
-    await angel_feed.connect()
-
-    # Subscribe to default watchlist + any currently monitored trades
-    watchlist = [
-        "ATHERENERG", "COALINDIA", "BEL", "RVNL", "TATASTEEL",
-        "SBIN", "ADANIENT", "VEDL", "TATAMOTORS", "ONGC",
-        "NHPC", "SUZLON", "TATAPOWER", "HCLTECH", "WIPRO",
-    ]
-    monitored = list(dev_state.monitored_trades.keys())
-    all_symbols = list(set(watchlist + monitored))
-    await angel_feed.subscribe(all_symbols)
-
-    dev_state.angel_authenticated = True
-    dev_state.angel_client_code = body["client_code"]
-
-    logger.info("Angel feed live", symbols=len(all_symbols))
+    try:
+        creds = AngelCredentials(
+            api_key=body["api_key"], client_code=body["client_code"],
+            pin=body["password"], totp_secret=body["totp_secret"],
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=422, detail=f"missing field: {e.args[0]}")
+    if not await angel_session.login(creds):
+        return {"status": "error", "message": angel_session.last_error or "Angel authentication failed"}
     return {
         "status": "ok",
         "message": "Angel SmartAPI connected. WebSocket live.",
-        "subscribed": all_symbols,
+        "subscribed": angel_feed._subscribed_symbols,
     }
 
 
@@ -326,6 +311,7 @@ async def startup_event():
     asyncio.create_task(ws_manager.start_redis_listener())
     asyncio.create_task(_kite_price_poller())
     asyncio.create_task(start_kite_tick_poller(interval_seconds=1.0))
+    asyncio.create_task(angel_session.run_forever())  # no-op unless ANGEL_* are set in .env
     await asyncio.sleep(2)
     await ws_manager.broadcast_portfolio(
         dev_state.equity,

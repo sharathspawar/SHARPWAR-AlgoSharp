@@ -38,6 +38,30 @@ SCRIP_MASTER_URL = "https://margincalculator.angelbroking.com/OpenAPI_File/files
 # NSE exchange type for Angel WebSocket
 NSE_CM = 1
 
+# NSE index aliases used elsewhere in the app -> Angel's index names.
+INDEX_ALIASES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK", "FINNIFTY": "NIFTY FIN SERVICE"}
+
+# Angel getCandleData intervals and the most days one request may span.
+CANDLE_INTERVALS = {
+    "1m": ("ONE_MINUTE", 30),
+    "3m": ("THREE_MINUTE", 60),
+    "5m": ("FIVE_MINUTE", 100),
+    "10m": ("TEN_MINUTE", 100),
+    "15m": ("FIFTEEN_MINUTE", 200),
+    "30m": ("THIRTY_MINUTE", 200),
+    "1h": ("ONE_HOUR", 400),
+    "1d": ("ONE_DAY", 2000),
+}
+
+
+class AngelError(RuntimeError):
+    """Angel rejected a request (message from Angel included)."""
+
+
+class AngelNotConnected(AngelError):
+    """No Angel session."""
+
+
 # Subscription mode — 1=LTP only (fastest), 2=Quote, 3=SnapQuote
 LTP_MODE = 1
 
@@ -56,6 +80,9 @@ class AngelFeed(DataSource):
         self._token_map: Dict[str, str] = {}       # symbol → Angel token
         self._reverse_map: Dict[str, str] = {}     # Angel token → symbol
         self._scrip_master: Optional[list] = None
+        self._equity_tokens: Dict[str, str] = {}
+        self._index_tokens: Dict[str, str] = {}
+        self._started = False
         self._connected = False
         self._loop: Optional[asyncio.AbstractEventLoop] = None
 
@@ -103,33 +130,49 @@ class AngelFeed(DataSource):
     # ------------------------------------------------------------------ #
 
     async def _load_scrip_master(self):
-        """Download and cache Angel's instrument master (NSE equities only)."""
+        """Download and cache Angel's instrument master: NSE cash equities and NSE indices."""
         if self._scrip_master is not None:
             return
         try:
             logger.info("Downloading Angel scrip master...")
             resp = await asyncio.get_event_loop().run_in_executor(
-                None, lambda: requests.get(SCRIP_MASTER_URL, timeout=15)
+                None, lambda: requests.get(SCRIP_MASTER_URL, timeout=30)
             )
-            all_instruments = resp.json()
-            # Keep only NSE cash segment equities
-            self._scrip_master = [
-                i for i in all_instruments
-                if i.get("exch_seg") == "NSE" and i.get("instrumenttype") in ("", "EQ", None)
-            ]
-            logger.info("Scrip master loaded", nse_count=len(self._scrip_master))
+            self.load_instruments(resp.json())
         except Exception as e:
             logger.error("Scrip master download failed", error=str(e))
-            self._scrip_master = []
+            self._scrip_master = None  # retry on the next lookup
+
+    def load_instruments(self, all_instruments: list) -> None:
+        """
+        Index the scrip master. Angel names NSE equities "<SYMBOL>-EQ" (e.g. "SBIN-EQ",
+        bare symbol in "name") and indices by display name (e.g. "Nifty 50", type AMXIDX).
+        """
+        self._scrip_master = [
+            i for i in all_instruments
+            if i.get("exch_seg") == "NSE" and i.get("instrumenttype") in ("", "EQ", None, "AMXIDX")
+        ]
+        self._equity_tokens = {}
+        self._index_tokens = {}
+        for inst in self._scrip_master:
+            sym = str(inst.get("symbol", "")).upper()
+            if inst.get("instrumenttype") == "AMXIDX":
+                self._index_tokens[sym] = inst["token"]
+                if inst.get("name"):
+                    self._index_tokens.setdefault(str(inst["name"]).upper(), inst["token"])
+            elif sym.endswith("-EQ"):
+                self._equity_tokens[sym[:-3]] = inst["token"]
+            elif sym.endswith("-BE"):  # trade-for-trade series: use only if there is no EQ line
+                self._equity_tokens.setdefault(sym[:-3], inst["token"])
+        logger.info("Scrip master loaded", equities=len(self._equity_tokens), indices=len(self._index_tokens))
 
     def _resolve_token(self, symbol: str) -> Optional[str]:
-        """Resolve NSE symbol (e.g. 'BEL') to Angel instrument token."""
+        """NSE symbol ("SBIN") or index name ("NIFTY 50", "NIFTY BANK") to Angel token."""
         if not self._scrip_master:
             return None
-        for inst in self._scrip_master:
-            if inst.get("symbol", "").upper() == symbol.upper() and inst.get("exch_seg") == "NSE":
-                return inst.get("token")
-        return None
+        key = " ".join(symbol.upper().split())
+        key = INDEX_ALIASES.get(key, key)
+        return self._equity_tokens.get(key) or self._index_tokens.get(key)
 
     async def resolve_tokens(self, symbols: List[str]) -> Dict[str, str]:
         """Resolve a list of NSE symbols to tokens. Returns {symbol: token}."""
@@ -259,6 +302,15 @@ class AngelFeed(DataSource):
         """Start WebSocket feed in background thread + REST fallback."""
         if not self.auth_token:
             raise RuntimeError("Must call login() before connect()")
+        if self._started:
+            # Already running: drop the socket so the thread reconnects with the new token.
+            if self._ws:
+                try:
+                    self._ws.close_connection()
+                except Exception:
+                    pass
+            return
+        self._started = True
         self._loop = asyncio.get_event_loop()
         t = threading.Thread(target=self._run_ws_thread, daemon=True)
         t.start()
@@ -285,6 +337,34 @@ class AngelFeed(DataSource):
         for s in symbols:
             self._subscribed_symbols = [x for x in self._subscribed_symbols if x != s]
             self._token_map.pop(s, None)
+
+    @property
+    def logged_in(self) -> bool:
+        return self._smart is not None and self.auth_token is not None
+
+    async def get_candles(self, symbol: str, interval: str, from_dt: datetime, to_dt: datetime) -> List[list]:
+        """
+        Historical candles from Angel: [[iso_time, open, high, low, close, volume], ...], oldest first.
+        Times are IST ("2026-12-08T09:15:00+05:30"). Raises AngelNotConnected / AngelError / KeyError.
+        """
+        if not self.logged_in:
+            raise AngelNotConnected("Angel is not logged in")
+        angel_interval, _max_days = CANDLE_INTERVALS[interval]
+        await self._load_scrip_master()
+        token = self._resolve_token(symbol)
+        if token is None:
+            raise KeyError(symbol)
+        params = {
+            "exchange": "NSE",
+            "symboltoken": token,
+            "interval": angel_interval,
+            "fromdate": from_dt.strftime("%Y-%m-%d %H:%M"),
+            "todate": to_dt.strftime("%Y-%m-%d %H:%M"),
+        }
+        resp = await asyncio.get_event_loop().run_in_executor(None, lambda: self._smart.getCandleData(params))
+        if not resp or not resp.get("status"):
+            raise AngelError((resp or {}).get("message") or "Angel candle request failed")
+        return resp.get("data") or []
 
     def set_callback(self, callback: Callable[[Tick], Awaitable[None]]):
         self._callback = callback
