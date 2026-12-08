@@ -30,13 +30,15 @@ from app.services.analysis.patterns import get_all_patterns
 from app.core.trading_config import (
     SECTOR_MAP, STOCK_UNIVERSE,
     RISK_REWARD_RATIO, SIGNAL_SCORE_THRESHOLD,
-    GAP_UP_THRESHOLD, SELL_WALL_GROW_CHECKS, STAGNANT_CHECKS,
+    GAP_UP_THRESHOLD, SELL_WALL_GROW_CHECKS, STAGNANT_MINUTES,
     BETA_REDUCE_HIGH, BETA_REDUCE_MID, MAX_RISK_PER_TRADE,
     VIX_HIGH_THRESHOLD, USDINR_IT_THRESHOLD,
     TRADE_START, ENTRY_CUTOFF, SQUARE_OFF_TIME,
     INTRADAY_CANDLES, HISTORICAL_DAYS,
 )
 import structlog
+
+from app.services.backtest.clock import WallClock
 
 logger = structlog.get_logger()
 
@@ -267,6 +269,9 @@ class AlgoSharpCore(StrategyBase):
 
         self._last_signal_time: Optional[datetime] = None
 
+        # Time source: wall clock live; the backtester injects a simulated clock.
+        self.clock = config.get("clock") or WallClock()
+
     # ── Seed methods (called once at market open) ─────────────────────────
 
     def set_daily_df(self, df: pd.DataFrame) -> None:
@@ -287,7 +292,7 @@ class AlgoSharpCore(StrategyBase):
         self.last_tick = tick
 
         # Square-off time — force exit
-        if _is_square_off_time(datetime.now()) and self._position:
+        if _is_square_off_time(self.clock.now()) and self._position:
             return self._build_exit_signal(tick, "SQUARE_OFF_TIME")
 
         if not self._position:
@@ -323,9 +328,11 @@ class AlgoSharpCore(StrategyBase):
                 and sell_qty > buy_qty * 2):
             return self._build_exit_signal(tick, "SELL_WALL_GROWING")
 
-        # Stagnation (lesson: dead trade = free up capital)
-        pos["check_count"] = pos.get("check_count", 0) + 1
-        if pos["check_count"] >= STAGNANT_CHECKS:
+        # Stagnation (lesson: dead trade = free up capital): no 30% progress toward target after
+        # STAGNANT_MINUTES. This used to count ticks (STAGNANT_CHECKS=6), which closed trades
+        # about 6 seconds after entry on a live feed and after ~1 bar in backtests.
+        opened_at = pos.get("opened_at")
+        if opened_at is not None and (self.clock.now() - opened_at).total_seconds() >= STAGNANT_MINUTES * 60:
             dist_total = abs(target - pos["entry"])
             dist_moved = abs(current_price - pos["entry"])
             if dist_total > 0 and (dist_moved / dist_total) < 0.3:
@@ -349,7 +356,7 @@ class AlgoSharpCore(StrategyBase):
         if len(self.intraday_df) < self.MIN_INTRADAY_CANDLES:
             return None
 
-        now = datetime.now()
+        now = self.clock.now()
         if not _is_trade_window(now):
             return None
 
@@ -400,6 +407,7 @@ class AlgoSharpCore(StrategyBase):
             "target":    sig["target"],
             "stop_loss": sig["stop_loss"],
             "qty":       qty,
+            "opened_at": now,
         }
 
         logger.info("AlgoSharpCore signal", symbol=self.symbol, action=action,
@@ -415,7 +423,8 @@ class AlgoSharpCore(StrategyBase):
             sl_price     = sl,
             target_price = Decimal(str(sig["target"])),
             quantity     = qty,
-            confidence   = round(sig["confidence"] / 100.0, 2),
+            # The score can exceed 100 (strong setups score ~180); Signal requires confidence <= 1.
+            confidence   = min(1.0, round(sig["confidence"] / 100.0, 2)),
             reason       = sig["reason"],
             timestamp    = candle.timestamp,
         )
