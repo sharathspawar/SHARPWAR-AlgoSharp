@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     ANGEL_TOTP_SECRET: Optional[str] = None
     ANGEL_RELOGIN_IST: str = "08:00"  # daily session refresh time (sessions expire overnight)
 
+    # Paper trading: AlgoSharpCore on live Angel data with simulated fills (no real orders).
+    # Starts automatically once Angel is connected. Symbols default to the trading universe.
+    PAPER_TRADING: bool = True
+    PAPER_CAPITAL: float = 10_000.0
+    PAPER_SYMBOLS: str = ""            # comma-separated; empty = STOCK_UNIVERSE in trading_config
+    PAPER_LOG_PATH: str = "logs/paper_trades.jsonl"
+
     # Browser origins allowed to call the API (comma separated). Others get 403 on
     # state-changing requests and WebSocket handshakes; see app/core/origin_guard.py.
     CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")

@@ -8,12 +8,13 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.origin_guard import OriginGuard
-from app.api.routes import auth, websocket, market, orders, ai, backtest, nse, intraday
+from app.api.routes import auth, websocket, market, orders, ai, backtest, nse, intraday, paper
 from app.services.websocket_manager import ws_manager
 from app.core.dev_state import dev_state
 from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick, _kite_client
 from app.services.kill_switch import kill_all, resume_trading
 from app.services.data_ingestion.angel_session import AngelCredentials, angel_session
+from app.services.trading import runtime as trading_runtime
 from app.services.data_ingestion.angel_feed import angel_feed
 from app.services.nse.service import nse_data
 
@@ -53,6 +54,7 @@ app.include_router(market.router, prefix=f"{settings.API_V1_STR}/market", tags=[
 app.include_router(orders.router, prefix=f"{settings.API_V1_STR}/orders", tags=["orders"])
 app.include_router(ai.router, prefix=f"{settings.API_V1_STR}/ai", tags=["ai"])
 app.include_router(backtest.router, prefix=f"{settings.API_V1_STR}/backtest", tags=["backtest"])
+app.include_router(paper.router, prefix=f"{settings.API_V1_STR}/paper", tags=["paper"])
 app.include_router(intraday.router, prefix=f"{settings.API_V1_STR}/intraday", tags=["intraday"])
 app.include_router(nse.router, prefix=f"{settings.API_V1_STR}/nse", tags=["nse"])
 
@@ -101,6 +103,8 @@ async def place_order_direct(request: Request):
 async def kill_all_route():
     """Halt trading, stop the monitor, cancel pending broker orders, square off net positions."""
     report = await kill_all(_kite_client(), reason="manual kill switch")
+    paper_closed = await trading_runtime.get_session().flatten("KILL_SWITCH")
+    report["paper_closed"] = [t.symbol for t in paper_closed]
     await ws_manager.broadcast_to_all({"type": "KILL_SWITCH", "payload": report})
     await ws_manager.broadcast_portfolio(dev_state.equity, dev_state.daily_pnl, dev_state.positions, dev_state.holdings)
     return report
@@ -312,6 +316,7 @@ async def startup_event():
     asyncio.create_task(_kite_price_poller())
     asyncio.create_task(start_kite_tick_poller(interval_seconds=1.0))
     asyncio.create_task(angel_session.run_forever())  # no-op unless ANGEL_* are set in .env
+    asyncio.create_task(trading_runtime.autostart_forever())  # paper trading once Angel is live
     await asyncio.sleep(2)
     await ws_manager.broadcast_portfolio(
         dev_state.equity,

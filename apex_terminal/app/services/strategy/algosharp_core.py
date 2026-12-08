@@ -440,6 +440,10 @@ class AlgoSharpCore(StrategyBase):
             if entry and abs(float(order.price or 0) - entry) < 0.01:
                 self._position = None
 
+    def on_position_closed(self) -> None:
+        """The broker closed the position (e.g. its resting stop fired): stop monitoring it."""
+        self._position = None
+
     def get_state(self) -> dict:
         return {
             "strategy_id":       self.strategy_id,
