@@ -1,3 +1,4 @@
+import time
 import asyncio
 import json
 from typing import Dict, Set, Optional
@@ -53,7 +54,7 @@ class ConnectionManager:
             "symbol": symbol,
             "price": price,
             "change_pct": change_pct,
-            "time": asyncio.get_event_loop().time()
+            "time": time.time(),  # Unix seconds (was the event loop's monotonic clock)
         })
 
     async def broadcast_portfolio(self, equity: float, daily_pnl: float, positions: list, holdings: list = None):

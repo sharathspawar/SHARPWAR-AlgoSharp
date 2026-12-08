@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { emitTick } from '../lib/ticks';
 import { useTerminalStore } from '../store/useTerminalStore';
 
 export const useWebSocket = () => {
@@ -41,6 +42,9 @@ export const useWebSocket = () => {
               time: data.payload.time
             });
           } else if (data.type === 'TICK') {
+            // Backend sends Unix seconds; anything implausible falls back to receipt time.
+            const t = typeof data.time === 'number' && data.time > 1e9 ? data.time * 1000 : Date.now();
+            emitTick(data.symbol, data.price, t);
             const { setMarketUpdate } = useTerminalStore.getState();
             setMarketUpdate({
               symbol: data.symbol,
