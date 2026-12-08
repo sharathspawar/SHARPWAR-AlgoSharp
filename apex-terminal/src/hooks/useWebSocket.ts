@@ -50,7 +50,7 @@ export const useWebSocket = () => {
           } else if (data.type === 'ORDER') {
             addLog(`ORDER: ${JSON.stringify(data.payload)}`);
           } else if (data.type === 'TRADE_EVENT') {
-            const { action, symbol, price, pnl } = data.payload;
+            const { action, symbol, price } = data.payload;
             addLog(`TRADE: ${action} ${symbol} @ ${price}`);
             addTradeEvent(data.payload);
             

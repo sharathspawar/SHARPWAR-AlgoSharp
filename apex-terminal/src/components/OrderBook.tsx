@@ -1,4 +1,3 @@
-import React from 'react';
 import { useTerminalStore } from '../store/useTerminalStore';
 
 interface Level {

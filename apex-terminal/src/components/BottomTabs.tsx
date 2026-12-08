@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import clsx from 'clsx';
-import { Play, Pause, Square, Power, TrendingUp, TrendingDown } from 'lucide-react';
-import MarketIntelligence from './MarketIntelligence';
+import { Pause, Square, TrendingUp, TrendingDown } from 'lucide-react';
 import MacroView from './MacroView';
 import { useTerminalStore } from '../store/useTerminalStore';
 

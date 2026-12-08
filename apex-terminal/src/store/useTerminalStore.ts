@@ -98,9 +98,7 @@ export const useTerminalStore = create<TerminalState>((set) => ({
   setFocusedIndex: (focusedIndex) => set({ focusedIndex }),
   setMaximizedIndex: (maximizedIndex) => set({ maximizedIndex }),
   
-  updateMarketData: (data) => set((state) => ({
-    heartbeat: Date.now(),
-  })),
+  updateMarketData: () => set({ heartbeat: Date.now() }),
 
   updatePortfolio: (data) => set((state) => ({
     equity: data.equity !== undefined ? data.equity : (data.capital !== undefined ? data.capital + (data.daily_pnl || 0) : state.equity),

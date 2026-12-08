@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Globe, TrendingUp, AlertTriangle, Zap, Clock } from 'lucide-react';
 import clsx from 'clsx';
 

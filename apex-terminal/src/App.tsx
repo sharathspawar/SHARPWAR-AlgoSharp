@@ -1,5 +1,6 @@
 import React from 'react';
 import clsx from 'clsx';
+import { Sparkles } from 'lucide-react';
 import TopBar from './components/TopBar';
 import GlobalMarkets from './components/GlobalMarkets';
 import Watchlist from './components/Watchlist';
@@ -108,8 +109,8 @@ function App() {
                 </div>
              </div>
              <div className="flex-1 grid grid-cols-2 gap-0.5 p-0.5 bg-border-dark/30">
-                <MainChart symbol="EURUSD" />
-                <MainChart symbol="USDINR" />
+                <MainChart symbol="EURUSD" index={100} />
+                <MainChart symbol="USDINR" index={101} />
              </div>
              <RightPanel />
           </div>

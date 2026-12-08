@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { format } from 'date-fns';
+import { useState, useEffect } from 'react';
 import { formatInTimeZone } from 'date-fns-tz';
-import { Wifi, Skull, ShieldAlert, LayoutGrid, Maximize, Columns, Sparkles } from 'lucide-react';
+import { Wifi, Skull, LayoutGrid, Maximize, Columns, Sparkles } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
 
@@ -13,13 +13,13 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
   const { equity, dailyPnl, isConnected, activeWorkspace, setActiveWorkspace, layoutMode, setLayoutMode } = useTerminalStore();
   const [now, setNow] = useState(new Date());
 
-  const workspaces = [
+  const workspaces: { id: 'NSE' | 'FOREX' | 'MACRO' | 'ANALYTICS' | 'ALPHA'; label: string; icon?: LucideIcon }[] = [
     { id: 'NSE', label: 'NSE / BSE' },
     { id: 'FOREX', label: 'Forex' },
     { id: 'MACRO', label: 'Global Macro' },
     { id: 'ANALYTICS', label: 'Analytics' },
     { id: 'ALPHA', label: 'Alpha Discovery', icon: Sparkles }
-  ] as const;
+  ];
 
   useEffect(() => {
     const interval = setInterval(() => setNow(new Date()), 1000);
