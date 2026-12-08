@@ -4,13 +4,14 @@ import { Wifi, Skull, LayoutGrid, Maximize, Columns, Sparkles } from 'lucide-rea
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
+import { describeKill, killAll, resumeTrading, useSyncBackendState } from '../lib/backend';
 
 interface TopBarProps {
   onOpenScanner: () => void;
 }
 
 const TopBar = ({ onOpenScanner }: TopBarProps) => {
-  const { equity, dailyPnl, isConnected, activeWorkspace, setActiveWorkspace, layoutMode, setLayoutMode } = useTerminalStore();
+  const { equity, dailyPnl, isConnected, activeWorkspace, setActiveWorkspace, layoutMode, setLayoutMode, tradingHalted, haltReason, setHalt } = useTerminalStore();
   const [now, setNow] = useState(new Date());
 
   const workspaces: { id: 'NSE' | 'FOREX' | 'MACRO' | 'ANALYTICS' | 'ALPHA'; label: string; icon?: LucideIcon }[] = [
@@ -33,15 +34,35 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
     { label: 'SGX', tz: 'Asia/Singapore' }
   ];
 
+  useSyncBackendState();
+
   const handleKillAll = async () => {
-    if (window.confirm("EMERGENCY: SQUARE OFF ALL POSITIONS?")) {
-      try {
-        const response = await fetch('http://localhost:8000/order/killall', { method: 'POST' });
-        const result = await response.json();
-        alert(result.message);
-      } catch (e) {
-        alert('Failed to execute emergency square off');
-      }
+    const ok = window.confirm(
+      'EMERGENCY KILL SWITCH\n\n' +
+      'This will:\n' +
+      '• halt new orders from this app\n' +
+      '• stop SL/target monitoring\n' +
+      '• cancel every pending order at the broker\n' +
+      '• square off every open position at MARKET\n\n' +
+      'Delivery holdings are not sold. Continue?'
+    );
+    if (!ok) return;
+    try {
+      const report = await killAll();
+      setHalt(true, 'manual kill switch');
+      alert(describeKill(report));
+    } catch {
+      alert('Kill switch request FAILED: the backend did not respond. Square off at the broker directly.');
+    }
+  };
+
+  const handleResume = async () => {
+    if (!window.confirm('Resume trading? New orders will be accepted again. Nothing is reopened.')) return;
+    try {
+      await resumeTrading();
+      setHalt(false);
+    } catch {
+      alert('Resume failed: the backend did not respond.');
     }
   };
 
@@ -49,7 +70,7 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
     <div className="h-10 border-b border-border-dark bg-elevated-bg flex items-center justify-between px-4 select-none shrink-0">
       
       {/* Left: Clocks */}
-      <div className="flex items-center space-x-6 text-xs">
+      <div className="flex items-center space-x-6 text-xs shrink-0 mr-4">
         <div className="flex items-center space-x-1 mr-4">
           <div className="w-2 h-2 bg-accent-amber rounded-sm"></div>
           <span className="font-bold text-white tracking-tighter text-sm">AlgoSharp</span>
@@ -64,14 +85,15 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
         ))}
       </div>
 
-      {/* Center: Workspace Switcher */}
-      <div className="flex items-center bg-surface-bg/50 rounded-md p-0.5 border border-border-dark">
+      {/* Center: Workspace Switcher. The only part allowed to shrink (it scrolls), so the
+          kill switch on the right can never be pushed off screen. */}
+      <div className="min-w-0 flex items-center overflow-x-auto bg-surface-bg/50 rounded-md p-0.5 border border-border-dark">
         {workspaces.map(ws => (
           <button
             key={ws.id}
             onClick={() => setActiveWorkspace(ws.id)}
             className={clsx(
-              "px-4 py-1 text-[10px] font-bold uppercase tracking-wider transition-all rounded-[4px] flex items-center space-x-1.5",
+              "shrink-0 whitespace-nowrap px-4 py-1 text-[10px] font-bold uppercase tracking-wider transition-all rounded-[4px] flex items-center space-x-1.5",
               activeWorkspace === ws.id 
                 ? "bg-accent-amber text-black shadow-[0_0_10px_rgba(240,165,0,0.4)]" 
                 : "text-text-muted hover:text-white"
@@ -84,7 +106,7 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
       </div>
 
       {/* Right: Account Metrics */}
-      <div className="flex items-center space-x-6 text-xs">
+      <div className="flex items-center space-x-4 text-xs shrink-0 ml-4">
         
         {/* Margin Usage */}
         <div className="hidden lg:flex items-center space-x-2">
@@ -159,9 +181,18 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
         </button>
 
         {/* Kill Switch */}
+        {tradingHalted && (
+          <button
+            onClick={handleResume}
+            title={`Trading halted${haltReason ? ` (${haltReason})` : ''}. Click to resume.`}
+            className="shrink-0 bg-accent-amber/15 border border-accent-amber text-accent-amber font-sans text-[10px] px-2 py-1 rounded uppercase font-bold whitespace-nowrap"
+          >
+            Resume
+          </button>
+        )}
         <button 
           onClick={handleKillAll}
-          className="bg-loss-red hover:bg-red-700 text-white font-sans text-[10px] px-2 py-1 rounded flex items-center space-x-1 uppercase tracking-wider font-bold transition-colors shadow-[0_0_10px_rgba(255,61,61,0.2)]"
+          className="shrink-0 whitespace-nowrap bg-loss-red hover:bg-red-700 text-white font-sans text-[10px] px-2 py-1 rounded flex items-center space-x-1 uppercase tracking-wider font-bold transition-colors shadow-[0_0_10px_rgba(255,61,61,0.2)]"
         >
           <Skull size={12} />
           <span>Kill All</span>
