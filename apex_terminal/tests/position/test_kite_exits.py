@@ -70,3 +70,14 @@ async def test_orders_are_paced_under_kite_limit():
         await kite_exec.place_market_exit(kite, exchange="NSE", tradingsymbol="INFY", transaction_type="SELL",
                                           quantity=1, product="MIS", tag="T")
     assert time.monotonic() - t0 >= 3 * kite_exec.MIN_SECONDS_BETWEEN_ORDERS * 0.95
+
+
+def test_no_real_orders_unless_live_trading_enabled(monkeypatch):
+    """The paper-only master switch: a Kite token alone must not enable real orders."""
+    from app.core.config import settings
+    monkeypatch.setattr(dev_state, "kite_api_key", "k")
+    monkeypatch.setattr(dev_state, "kite_access_token", "t")
+    monkeypatch.setattr(settings, "LIVE_TRADING_ENABLED", False)
+    assert pm._kite_client() is None
+    monkeypatch.setattr(settings, "LIVE_TRADING_ENABLED", True)
+    assert pm._kite_client() is not None

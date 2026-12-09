@@ -1,11 +1,15 @@
 from typing import Optional
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
+import secrets
 import os
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "APEX TRADING TERMINAL"
     API_V1_STR: str = "/api/v1"
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "development_secret_key_change_in_prod")
+    # Set per install by `algosharp.py setup`; the fallback is random per process (tokens don't
+    # survive a restart) rather than a public default anyone could use to forge tokens.
+    SECRET_KEY: str = os.getenv("SECRET_KEY") or secrets.token_urlsafe(48)
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 11520 # 8 days
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL", 
@@ -53,10 +57,23 @@ class Settings(BaseSettings):
 
     # Browser origins allowed to call the API (comma separated). Others get 403 on
     # state-changing requests and WebSocket handshakes; see app/core/origin_guard.py.
-    CORS_ORIGINS: str = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+    # The built dashboard is served by this backend on :8000 (same origin); :5173 is the Vite dev server.
+    CORS_ORIGINS: str = os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173,http://127.0.0.1:5173")
+
+    # MASTER SWITCH for real orders. False (default): no order ever reaches a broker, even if a
+    # Kite token is supplied; exits and the kill switch run in paper/dev mode. Set true in .env only
+    # after reading docs/KITE_ORDERS.md (static IP, SEBI rules) and accepting the risk.
+    LIVE_TRADING_ENABLED: bool = False
 
     # Append-only log of position-monitor exits (also read by the Claude trade agent).
     TRADE_LOG_PATH: str = os.getenv("TRADE_LOG_PATH", "logs/claudeTrade.log")
+
+    @field_validator("SECRET_KEY", mode="before")
+    @classmethod
+    def _non_empty_secret(cls, v):
+        return v or secrets.token_urlsafe(48)
 
     class Config:
         case_sensitive = True

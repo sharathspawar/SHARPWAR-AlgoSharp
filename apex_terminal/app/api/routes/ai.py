@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Header
 from typing import Any, Optional
 from app.schemas.ai.chat import ChatRequest, ChatResponse, AISettings
-from app.services.ai.copilot import AICopilotService
+from app.services.ai.copilot import AICopilotService, AIProviderUnavailable
 from app.api import deps
 import structlog
 
@@ -34,6 +34,8 @@ async def ai_chat(
     try:
         service = AICopilotService(settings)
         return await service.get_response(request)
+    except AIProviderUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.error("AI Copilot Error", error=str(e))
         raise HTTPException(status_code=500, detail=str(e))

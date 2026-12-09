@@ -4,7 +4,7 @@ import type { IChartApi, ISeriesApi, IPriceLine, Time, UTCTimestamp } from 'ligh
 import { Maximize2, Settings, Crosshair, TrendingUp, BarChart2, Layers, Camera, Target, ArrowUpCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
-import { NseHttpError, fmtPrice, useNseHistory, useNseQuote } from '../lib/nse';
+import { API_BASE, NseHttpError, fmtPrice, useNseHistory, useNseQuote } from '../lib/nse';
 import { placeOrder } from '../lib/orders';
 import type { NseQuote } from '../lib/nse';
 import { IST_OFFSET_S, bucketStart, subscribeTicks, useIntradayCandles, useIntradayStatus } from '../lib/intraday';
@@ -464,7 +464,7 @@ const MainChart = (props: MainChartProps) => {
             // Note: In real production, we'd find the specific order_id for the SL/Target
             // For now, we mock the success and the store will update via websocket
             try {
-                await fetch('http://localhost:8000/order/modify', {
+                await fetch(`${API_BASE}/order/modify`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

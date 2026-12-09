@@ -24,7 +24,6 @@ yfinance>=0.2.36
 # Real-time infrastructure
 redis>=5.0.1
 websockets>=12.0
-confluent-kafka>=2.3.0
 
 # Logging
 structlog>=23.2.0
@@ -37,11 +36,7 @@ websocket-client>=1.6.0  # undeclared dependency of smartapi-python
 pyotp>=2.9.0
 logzero>=1.7.0
 
-# AI Copilot
-google-generativeai>=0.3.0
-openai>=1.3.0
-anthropic>=0.8.0
-g4f>=0.3.0
+# AI Copilot: optional, see requirements-ai.txt (`python algosharp.py setup --with-ai`)
 
 # HTTP client
 httpx>=0.25.1

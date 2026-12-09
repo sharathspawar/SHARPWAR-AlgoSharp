@@ -1,3 +1,4 @@
+import pathlib
 import structlog
 import asyncio
 import uuid
@@ -8,7 +9,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPExcept
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.origin_guard import OriginGuard
-from app.api.routes import auth, websocket, market, orders, ai, backtest, nse, intraday, paper
+from app.api.routes import auth, websocket, market, orders, ai, backtest, nse, intraday, paper, admin_settings
 from app.services.websocket_manager import ws_manager
 from app.core.dev_state import dev_state
 from app.services.position_monitor import register_trade, deregister_trade, start_kite_tick_poller, on_angel_tick, _kite_client
@@ -54,13 +55,14 @@ app.include_router(market.router, prefix=f"{settings.API_V1_STR}/market", tags=[
 app.include_router(orders.router, prefix=f"{settings.API_V1_STR}/orders", tags=["orders"])
 app.include_router(ai.router, prefix=f"{settings.API_V1_STR}/ai", tags=["ai"])
 app.include_router(backtest.router, prefix=f"{settings.API_V1_STR}/backtest", tags=["backtest"])
+app.include_router(admin_settings.router, prefix=f"{settings.API_V1_STR}/admin/settings", tags=["settings"])
 app.include_router(paper.router, prefix=f"{settings.API_V1_STR}/paper", tags=["paper"])
 app.include_router(intraday.router, prefix=f"{settings.API_V1_STR}/intraday", tags=["intraday"])
 app.include_router(nse.router, prefix=f"{settings.API_V1_STR}/nse", tags=["nse"])
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "project": settings.PROJECT_NAME}
+    return {"status": "ok", "project": settings.PROJECT_NAME, "live_trading_enabled": settings.LIVE_TRADING_ENABLED}
 
 @app.websocket("/ws")
 async def websocket_root(websocket: WebSocket):
@@ -255,6 +257,8 @@ async def set_kite_token(request: Request):
     dev_state.kite_api_key = body.get("api_key")
     dev_state.kite_access_token = body.get("access_token")
     logger.info("Kite token injected", api_key=dev_state.kite_api_key[:8] + "..." if dev_state.kite_api_key else None)
+    if not settings.LIVE_TRADING_ENABLED:
+        return {"status": "ok", "message": "Kite token stored, but LIVE_TRADING_ENABLED is false: no real orders will be placed."}
     return {"status": "ok", "message": "Kite token set. Position monitor will use real orders."}
 
 
@@ -324,3 +328,11 @@ async def startup_event():
         dev_state.positions,
         dev_state.holdings
     )
+
+
+# Serve the built dashboard (apex-terminal/dist, from `python algosharp.py setup`) on the same port.
+# Mounted last so every API route above takes precedence.
+_DIST = pathlib.Path(__file__).resolve().parents[2] / "apex-terminal" / "dist"
+if _DIST.is_dir():
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=str(_DIST), html=True), name="dashboard")

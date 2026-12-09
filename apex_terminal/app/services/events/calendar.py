@@ -3,7 +3,7 @@ Scheduled-event entry filter: no NEW entries around market-moving scheduled even
 Exits are never blocked.
 
 Rules:
-  * Market-wide events (app/data/market_events.json, official RBI / MoSPI schedules):
+  * Market-wide events (market_events.json next to this file, official RBI / MoSPI schedules):
       same_day      → no entries in any stock on that date (RBI decisions, ~10:00 IST);
       next_session  → no entries on the first weekday after the date (CPI / IIP / GDP are
                       released after market hours).
@@ -21,7 +21,7 @@ import pathlib
 from datetime import date, datetime, timedelta
 from typing import Dict, Iterable, List, Optional
 
-DEFAULT_MACRO_PATH = pathlib.Path(__file__).resolve().parents[2] / "data" / "market_events.json"
+DEFAULT_MACRO_PATH = pathlib.Path(__file__).resolve().parent / "market_events.json"
 
 
 def next_weekday(d: date) -> date:

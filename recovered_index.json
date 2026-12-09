@@ -1,1 +1,0 @@
-{"step_index":345,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-04-29T15:41:22Z","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"\"/home/probots/Documents/github/SHARPWAR-AlgoSharp/main.py\"","EndLine":"100","StartLine":"1","toolAction":"\"Reviewing main.py for data extraction points\"","toolSummary":"\"Read main.py\""}}]}

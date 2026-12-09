@@ -1,16 +1,18 @@
 import { useState, useEffect } from 'react';
 import { formatInTimeZone } from 'date-fns-tz';
-import { Wifi, Skull, LayoutGrid, Maximize, Columns, Sparkles } from 'lucide-react';
+import { Wifi, Skull, LayoutGrid, Maximize, Columns, Sparkles, Settings as SettingsIcon } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import { useTerminalStore } from '../store/useTerminalStore';
 import { describeKill, killAll, resumeTrading, useSyncBackendState } from '../lib/backend';
+import SettingsPanel from './SettingsPanel';
 
 interface TopBarProps {
   onOpenScanner: () => void;
 }
 
 const TopBar = ({ onOpenScanner }: TopBarProps) => {
+  const [showSettings, setShowSettings] = useState(false);
   const { equity, dailyPnl, isConnected, activeWorkspace, setActiveWorkspace, layoutMode, setLayoutMode, tradingHalted, haltReason, setHalt } = useTerminalStore();
   const [now, setNow] = useState(new Date());
 
@@ -170,6 +172,17 @@ const TopBar = ({ onOpenScanner }: TopBarProps) => {
             ><LayoutGrid size={12} /></button>
           </div>
         )}
+
+        {/* Settings: users enter their own API keys */}
+        <button
+          onClick={() => setShowSettings(true)}
+          title="Settings: your API keys and trading options"
+          aria-label="Settings"
+          className="shrink-0 p-1.5 rounded border border-border-dark hover:border-accent-amber text-text-secondary hover:text-white"
+        >
+          <SettingsIcon size={12} />
+        </button>
+        {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
 
         {/* Market Scanner Trigger */}
         <button 

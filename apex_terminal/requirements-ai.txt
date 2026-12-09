@@ -1,0 +1,6 @@
+# Optional AI copilot providers. Installed only with `python algosharp.py setup --with-ai`.
+google-generativeai>=0.3.0   # provider "gemini" (needs your own API key)
+openai>=1.3.0                # provider "openai" (needs your own API key)
+# g4f (provider "free") is NOT installed by default: it reaches AI services through unofficial,
+# reverse-engineered endpoints whose terms of use it may breach. Install it yourself only if you
+# accept that:  pip install g4f
