@@ -132,7 +132,7 @@ def _append_trade_log(line: str) -> None:
     try:
         path = settings.TRADE_LOG_PATH
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        with open(path, "a") as f:
+        with open(path, "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {line}\n")
     except OSError as e:
         logger.error("Trade log write failed", path=settings.TRADE_LOG_PATH, error=str(e))

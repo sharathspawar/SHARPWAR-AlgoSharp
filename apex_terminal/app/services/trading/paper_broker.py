@@ -185,7 +185,7 @@ class PaperBroker:
             return
         try:
             os.makedirs(os.path.dirname(self.log_path) or ".", exist_ok=True)
-            with open(self.log_path, "a") as f:
+            with open(self.log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"mode": "paper", **asdict(trade)}) + "\n")
         except OSError as e:
             logger.error("Paper trade log write failed", error=str(e))

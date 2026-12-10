@@ -116,7 +116,7 @@ def fetch_and_store(names: dict) -> int:
     seen = set()
     if month_file.exists():
         seen = {json.loads(l)["link"] for l in month_file.read_text().splitlines() if l.strip()}
-    with month_file.open("a") as out:
+    with month_file.open("a", encoding="utf-8") as out:
         for feed, url in FEEDS.items():
             try:
                 r = requests.get(url, headers=UA, timeout=30)
