@@ -37,7 +37,7 @@ def test_broker_fill_costs_and_resting_stop(tmp_path):
     expected = order_charges("BUY", 1001.0, "MIS").total + order_charges("SELL", 939.06, "MIS").total
     assert t.charges == pytest.approx(expected, abs=0.01)
     assert b.realized_pnl == pytest.approx(t.net_pnl)
-    assert json.loads((tmp_path / "t.jsonl").read_text())["mode"] == "paper"
+    assert json.loads((tmp_path / "t.jsonl").read_text(encoding="utf-8"))["mode"] == "paper"
 
 
 def test_broker_rejects():
