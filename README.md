@@ -132,6 +132,14 @@ Please keep the house rules:
 
 If this saved you from a strategy that would have lost money, **⭐ star the repo** so others can find it.
 
+## Buy me a chai
+
+AlgoSharp is free, and everything in it stays free. If it helped you and you want to say thanks, you can send a chai by UPI. Only if you want to. It is a thank-you for the software, not a payment for investment advice.
+
+<img src="docs/upi.png" width="180" alt="QR code for the UPI ID sharathspawar@oksbi">
+
+UPI ID: `sharathspawar@oksbi`
+
 ## License
 
 [MIT](LICENSE) © 2026 sharathspawar and contributors
